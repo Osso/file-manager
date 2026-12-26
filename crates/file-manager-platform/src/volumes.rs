@@ -33,30 +33,37 @@ pub fn is_mount_root(path: &Path) -> std::io::Result<bool> {
     Ok(stx.stx_attributes & mount_root != 0)
 }
 
-/// Wakes when a drive is mounted or unmounted. The kernel marks `/proc/self/mounts` with
-/// `POLLPRI` at each change of the mount table.
+/// Wakes when a drive is mounted or unmounted, plugged in or removed. The kernel marks
+/// `/proc/self/mounts` with `POLLPRI` at each change of the mount table; udev sends an event
+/// once its database, which `lsblk` reads, has the drive.
 pub struct MountWatcher {
     mounts: std::fs::File,
+    devices: std::os::fd::OwnedFd,
 }
 
 impl MountWatcher {
     pub fn open() -> std::io::Result<Self> {
         Ok(Self {
             mounts: std::fs::File::open("/proc/self/mounts")?,
+            devices: open_udev_events()?,
         })
     }
 
-    /// Waits up to `timeout` for a mount table change; `Ok(true)` when there was one.
+    /// Waits up to `timeout` for a change; `Ok(true)` when there was one.
     pub fn wait(&self, timeout: std::time::Duration) -> std::io::Result<bool> {
         use std::os::fd::AsRawFd as _;
-        let mut fd = libc::pollfd {
-            fd: self.mounts.as_raw_fd(),
-            events: libc::POLLPRI,
+        let mut fds = [
+            (self.mounts.as_raw_fd(), libc::POLLPRI),
+            (self.devices.as_raw_fd(), libc::POLLIN),
+        ]
+        .map(|(fd, events)| libc::pollfd {
+            fd,
+            events,
             revents: 0,
-        };
+        });
         let timeout_ms = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
-        // SAFETY: one valid pollfd, owned by this frame.
-        match unsafe { libc::poll(&mut fd, 1, timeout_ms) } {
+        // SAFETY: two valid pollfds, owned by this frame.
+        match unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout_ms) } {
             -1 => {
                 let err = std::io::Error::last_os_error();
                 if err.kind() == std::io::ErrorKind::Interrupted {
@@ -66,9 +73,85 @@ impl MountWatcher {
                 }
             }
             0 => Ok(false),
-            _ => Ok(fd.revents & libc::POLLPRI != 0),
+            _ => {
+                let drive_changed = fds[1].revents != 0 && self.read_drive_events()?;
+                Ok(drive_changed || fds[0].revents & libc::POLLPRI != 0)
+            }
         }
     }
+
+    /// Reads every waiting udev event; whether one was about a block device.
+    fn read_drive_events(&self) -> std::io::Result<bool> {
+        use std::os::fd::AsRawFd as _;
+        let mut buf = [0u8; 16384];
+        let mut drive_changed = false;
+        loop {
+            // SAFETY: `buf` is writable for its whole length.
+            let len = unsafe {
+                libc::recv(
+                    self.devices.as_raw_fd(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    0,
+                )
+            };
+            let Ok(len) = usize::try_from(len) else {
+                let err = std::io::Error::last_os_error();
+                match err.raw_os_error() {
+                    Some(libc::EAGAIN) => return Ok(drive_changed),
+                    // Events were lost: one may have been about a drive.
+                    Some(libc::ENOBUFS) => drive_changed = true,
+                    Some(libc::EINTR) => {}
+                    _ => return Err(err),
+                }
+                continue;
+            };
+            drive_changed |= is_drive_event(&buf[..len]);
+        }
+    }
+}
+
+/// Whether the udev event `message` (NUL-separated `KEY=value` fields) is about a block device.
+fn is_drive_event(message: &[u8]) -> bool {
+    message
+        .split(|&b| b == 0)
+        .any(|field| field == b"SUBSYSTEM=block")
+}
+
+/// A netlink socket that gets the events udev sends after it has processed a device.
+fn open_udev_events() -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    /// The multicast group of udev; group 1 has the kernel's own, earlier events.
+    const UDEV_GROUP: u32 = 2;
+    // SAFETY: plain syscall without pointers.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            libc::NETLINK_KOBJECT_UEVENT,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` is a new descriptor that nothing else owns.
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: all-zero is a valid sockaddr_nl.
+    let mut address: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    address.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    address.nl_groups = UDEV_GROUP;
+    // SAFETY: `address` is a sockaddr_nl of the given size.
+    let rc = unsafe {
+        libc::bind(
+            socket.as_raw_fd(),
+            (&raw const address).cast(),
+            size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(socket)
 }
 
 /// The mount points in `/proc/self/mounts`.
@@ -407,9 +490,9 @@ mod linux_impl {
     }
 }
 
-/// A locked Linux LUKS encrypted block device that can be unlocked via `udisksctl`.
+/// A drive that is not mounted: a file system on a removable drive, or a locked LUKS volume.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LockedLuksVolume {
+pub struct UnmountedVolume {
     /// Device node path (e.g. `"/dev/nvme0n1p3"` or `"/dev/sdb1"`).
     pub device: String,
     /// Short kernel device name (e.g. `"sdb1"`).
@@ -418,54 +501,63 @@ pub struct LockedLuksVolume {
     pub label: String,
     /// Device size in bytes.
     pub size_bytes: u64,
+    /// A LUKS volume that needs its passphrase before it can be mounted.
+    pub locked: bool,
 }
 
-impl LockedLuksVolume {
+impl UnmountedVolume {
     pub fn display_title(&self) -> String {
         if !self.label.trim().is_empty() {
             format!("{} ({})", self.label.trim(), self.name)
-        } else {
+        } else if self.locked {
             format!("Encrypted ({})", self.name)
+        } else {
+            format!("Drive ({})", self.name)
         }
     }
 }
 
-/// Parses `lsblk -J -b -o NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT` output and returns all
-/// locked `crypto_LUKS` volumes that do not currently have an unlocked child mapping.
-pub fn parse_lsblk_locked_luks_json(json: &str) -> Result<Vec<LockedLuksVolume>, String> {
+/// Parses `lsblk -J -b -o NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT,RM,HOTPLUG` output and returns
+/// the locked `crypto_LUKS` volumes and the unmounted file systems of removable drives. Those of
+/// built-in drives are left out: they are system partitions.
+pub fn parse_lsblk_unmounted_json(json: &str) -> Result<Vec<UnmountedVolume>, String> {
     let root = serde_json::from_str::<serde_json::Value>(json)
-        .map_err(|e| format!("Cannot list encrypted drives: lsblk output: {e}"))?;
+        .map_err(|e| format!("Cannot list unmounted drives: lsblk output: {e}"))?;
     let devs = root
         .get("blockdevices")
         .and_then(|v| v.as_array())
-        .ok_or("Cannot list encrypted drives: lsblk output has no blockdevices list")?;
+        .ok_or("Cannot list unmounted drives: lsblk output has no blockdevices list")?;
     let mut out = Vec::new();
-    collect_locked_luks_nodes(devs, &mut out);
+    collect_unmounted_nodes(devs, &mut out);
     Ok(out)
 }
 
-fn collect_locked_luks_nodes(nodes: &[serde_json::Value], out: &mut Vec<LockedLuksVolume>) {
+fn collect_unmounted_nodes(nodes: &[serde_json::Value], out: &mut Vec<UnmountedVolume>) {
     for node in nodes {
         let children = node.get("children").and_then(|v| v.as_array());
-        // An unlocked one has its mapping as a child.
+        // An unlocked LUKS volume has its mapping as a child, a partitioned drive its partitions.
         if children.is_none_or(|c| c.is_empty())
-            && let Some(volume) = locked_luks_volume(node)
+            && let Some(volume) = unmounted_volume(node)
         {
             out.push(volume);
         }
         if let Some(kids) = children {
-            collect_locked_luks_nodes(kids, out);
+            collect_unmounted_nodes(kids, out);
         }
     }
 }
 
-/// The LUKS volume an lsblk `node` describes, when it is one.
-fn locked_luks_volume(node: &serde_json::Value) -> Option<LockedLuksVolume> {
+/// The unmounted volume an lsblk `node` without children describes, when it is one.
+fn unmounted_volume(node: &serde_json::Value) -> Option<UnmountedVolume> {
     let text = |key: &str| node.get(key).and_then(|v| v.as_str());
-    if !text("fstype")
-        .unwrap_or_default()
-        .eq_ignore_ascii_case("crypto_LUKS")
-    {
+    let flag = |key: &str| node.get(key).and_then(|v| v.as_bool()) == Some(true);
+    let format = text("fstype")?;
+    let locked = format.eq_ignore_ascii_case("crypto_LUKS");
+    // The other formats that are no file system: parts of a RAID, LVM or ZFS pool, and swap.
+    let mountable = !format.ends_with("_member") && !matches!(format, "swap" | "BitLocker");
+    // A built-in card reader is removable, but not hotplug.
+    let removable = flag("rm") || flag("hotplug");
+    if !locked && !(mountable && removable && text("mountpoint").is_none()) {
         return None;
     }
     let name = text("name").unwrap_or_default().to_string();
@@ -477,11 +569,12 @@ fn locked_luks_volume(node: &serde_json::Value) -> Option<LockedLuksVolume> {
         .get("size")
         .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
         .unwrap_or(0);
-    Some(LockedLuksVolume {
+    Some(UnmountedVolume {
         device,
         name,
         label: text("label").unwrap_or_default().to_string(),
         size_bytes,
+        locked,
     })
 }
 
@@ -514,21 +607,26 @@ fn without_final_period(text: &str) -> &str {
     text.strip_suffix('.').unwrap_or(text)
 }
 
-/// Lists currently locked Linux LUKS encrypted partitions via `lsblk`.
-pub fn list_locked_luks_volumes() -> Result<Vec<LockedLuksVolume>, String> {
+/// Lists the drives that are not mounted (see [`parse_lsblk_unmounted_json`]) via `lsblk`.
+pub fn list_unmounted_volumes() -> Result<Vec<UnmountedVolume>, String> {
     let out = std::process::Command::new("lsblk")
-        .args(["-J", "-b", "-o", "NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT"])
+        .args([
+            "-J",
+            "-b",
+            "-o",
+            "NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT,RM,HOTPLUG",
+        ])
         .output()
-        .map_err(|e| format!("Cannot list encrypted drives: cannot run lsblk: {e}"))?;
+        .map_err(|e| format!("Cannot list unmounted drives: cannot run lsblk: {e}"))?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(format!(
-            "Cannot list encrypted drives: lsblk failed: {}",
+            "Cannot list unmounted drives: lsblk failed: {}",
             stderr.trim()
         ));
     }
     let json = String::from_utf8_lossy(&out.stdout);
-    parse_lsblk_locked_luks_json(&json)
+    parse_lsblk_unmounted_json(&json)
 }
 
 /// Unlocks a Linux LUKS block device using `udisksctl unlock` (passing the passphrase over stdin
@@ -601,31 +699,29 @@ fn unlock_failure(device: &str, stderr: &[u8]) -> String {
 
 /// Mounts `mapped_dev`, the unlocked side of `device`; returns the mountpoint.
 fn udisks_mount(device: &str, mapped_dev: &str) -> Result<PathBuf, String> {
-    // An unlocked drive that is not mounted is listed nowhere, so a failed mount locks it again
-    // and the unlock can be tried once more. A mounted one shows in Drives even when its
-    // mountpoint cannot be read from the reply below.
-    let mount_out = match std::process::Command::new("udisksctl")
-        .env("LC_ALL", "C")
-        .args(["mount", "--no-user-interaction", "-b", mapped_dev])
-        .output()
-    {
-        Ok(out) if out.status.success() => out,
-        failed => {
-            let cause = match failed {
-                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                Err(e) => format!("cannot run udisksctl: {e}"),
-            };
-            return Err(format!(
-                "Unlocked {device} ({mapped_dev}), but mounting failed: {cause}. {}",
-                lock_luks(device)
-            ));
-        }
-    };
-    let mount_stdout = String::from_utf8_lossy(&mount_out.stdout);
-    parse_udisksctl_mountpoint(&mount_stdout).ok_or_else(|| {
+    // A failed mount locks the drive again, so that the unlock can be tried once more. A mounted
+    // one shows in Drives even when its mountpoint cannot be read from the reply.
+    let reply = run_udisksctl(&["mount", "-b", mapped_dev]).map_err(|cause| {
         format!(
-            "Mounted {mapped_dev}, but udisksctl did not name the mountpoint: {}",
-            mount_stdout.trim()
+            "Unlocked {device} ({mapped_dev}), but mounting failed: {cause}. {}",
+            lock_luks(device)
+        )
+    })?;
+    mount_point_in_reply(mapped_dev, &reply)
+}
+
+/// Mounts the file system on `device`; returns the mountpoint.
+pub fn mount_volume(device: &str) -> Result<PathBuf, String> {
+    let reply = run_udisksctl(&["mount", "-b", device])
+        .map_err(|cause| format!("Cannot mount {device}: {cause}"))?;
+    mount_point_in_reply(device, &reply)
+}
+
+fn mount_point_in_reply(device: &str, reply: &str) -> Result<PathBuf, String> {
+    parse_udisksctl_mountpoint(reply).ok_or_else(|| {
+        format!(
+            "Mounted {device}, but udisksctl did not name the mountpoint: {}",
+            reply.trim()
         )
     })
 }
@@ -658,16 +754,19 @@ fn crypt_backing_device(device: &str) -> Option<String> {
     Some(format!("/dev/{}", backing.file_name().to_str()?))
 }
 
-/// Runs `udisksctl <args>` without interaction; the error is udisksctl's own message.
-fn run_udisksctl(args: &[&str]) -> Result<(), String> {
+/// Runs `udisksctl <args>` without interaction; returns its reply. The error is udisksctl's own
+/// message.
+fn run_udisksctl(args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new("udisksctl")
         .env("LC_ALL", "C")
         .args(args)
         .arg("--no-user-interaction")
         .output()
-        .map_err(|e| format!("Cannot run udisksctl ({e}). Install udisks2 to unmount drives."))?;
+        .map_err(|e| {
+            format!("Cannot run udisksctl ({e}). Install udisks2 to mount and unmount drives.")
+        })?;
     if out.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
     Err(match stderr.trim() {

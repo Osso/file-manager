@@ -5,7 +5,7 @@ use file_manager_core::{
     AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode, VolumeInfo,
 };
 use file_manager_disk::{DiskScanTarget, DiskSortColumn};
-use file_manager_platform::LockedLuksVolume;
+use file_manager_platform::UnmountedVolume;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, Role, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -48,7 +48,7 @@ pub enum PaletteCommand {
     Transfers(TransferCommand),
     Undo,
     Redo,
-    UnlockLuks(LockedLuksVolume),
+    MountDrive(UnmountedVolume),
 }
 
 /// A command on the selected items of the active pane.
@@ -213,12 +213,12 @@ fn sidebar_commands(places: &[(String, Location)]) -> impl Iterator<Item = Palet
 pub fn filtered_palette_items(
     query: &str,
     volumes: &[VolumeInfo],
-    locked_drives: &[LockedLuksVolume],
+    unmounted_drives: &[UnmountedVolume],
     places: &[(String, Location)],
     ctx: PaletteContext,
 ) -> Vec<PaletteItem> {
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut all = all_palette_items(volumes, locked_drives);
+    let mut all = all_palette_items(volumes, unmounted_drives);
     all.retain(|item| item.cmd.applies(ctx));
     all.extend(sidebar_commands(places));
     if terms.is_empty() {
@@ -263,7 +263,7 @@ pub fn execute_palette_command(
         PaletteCommand::Transfers(transfers) => execute_transfer_command(ws, transfers, cx),
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
-        PaletteCommand::UnlockLuks(drive) => ws.open_luks_unlock_prompt(drive, window, cx),
+        PaletteCommand::MountDrive(drive) => ws.mount_drive(drive, window, cx),
     }
 }
 

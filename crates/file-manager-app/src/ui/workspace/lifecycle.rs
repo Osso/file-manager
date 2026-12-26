@@ -70,7 +70,7 @@ impl Workspace {
             config_error,
             system_is_dark,
             volumes: Vec::new(),
-            locked_luks_volumes: Vec::new(),
+            unmounted_volumes: Vec::new(),
             file_picker,
             known_folders: Vec::new(),
             gtk_bookmarks: Vec::new(),
@@ -500,17 +500,17 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
     }
 }
 
-/// Sends the drives and the locked LUKS volumes; `false` when the window is gone. Each listing
+/// Sends the mounted and the unmounted drives; `false` when the window is gone. Each listing
 /// is numbered before it reads the mount table, so a window keeps the newest one.
 pub(super) fn send_volumes(tx: &UnboundedSender<BgEvent>) -> bool {
     static LISTINGS_STARTED: AtomicU64 = AtomicU64::new(0);
     let started = LISTINGS_STARTED.fetch_add(1, Ordering::Relaxed) + 1;
     let volumes = list_volumes();
-    let locked_luks = list_locked_luks_volumes();
+    let unmounted = list_unmounted_volumes();
     tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed {
         started,
         volumes,
-        locked_luks,
+        unmounted,
     }))
     .is_ok()
 }

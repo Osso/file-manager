@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use file_manager_core::{KnownFolder, KnownFolderKind, Location, SidebarSection, VolumeInfo};
-use file_manager_platform::LockedLuksVolume;
+use file_manager_platform::UnmountedVolume;
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString,
     Window,
@@ -14,7 +14,8 @@ use gpui_kit::{
 use gpui_widgets::OwnPress as _;
 
 use crate::theme::{
-    Palette, drive_kind_icon, known_folder_icon, soft_tint, solid, usage_bar_color,
+    Palette, drive_kind_icon, known_folder_icon, soft_tint, solid, unmounted_drive_icon,
+    usage_bar_color,
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
@@ -342,10 +343,10 @@ fn render_drives_section(
                 render_drive_row(ws, i, vol, active, cx)
             }))
             .children(
-                ws.locked_luks_volumes
+                ws.unmounted_volumes
                     .iter()
                     .enumerate()
-                    .map(|(i, luks)| render_locked_luks_row(ws, i, luks, cx)),
+                    .map(|(i, drive)| render_unmounted_row(ws, i, drive, cx)),
             )
         })
 }
@@ -412,21 +413,27 @@ fn drive_name_and_usage(vol: &VolumeInfo, active: bool, p: Palette) -> impl Into
         )
 }
 
-/// A LUKS volume not yet unlocked: a click asks for its passphrase.
-fn render_locked_luks_row(
+/// A drive that is not mounted: a click mounts and opens it, a LUKS volume asks for its
+/// passphrase first.
+fn render_unmounted_row(
     ws: &Workspace,
     i: usize,
-    luks: &LockedLuksVolume,
+    drive: &UnmountedVolume,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
-    let title: SharedString = luks.display_title().into();
-    let luks_click = luks.clone();
+    let title: SharedString = drive.display_title().into();
+    let to_mount = drive.clone();
+    let icon_color = if drive.locked {
+        p.status_warning
+    } else {
+        p.text_muted
+    };
     let wp = WidgetPalette::of(cx);
     h_flex()
-        .id(("sb-luks", i))
+        .id(("sb-unmounted", i))
         .w_full()
-        .h(ws.ui_px(30.))
+        .h(ws.ui_px(36.))
         .px(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
         .items_center()
@@ -440,13 +447,29 @@ fn render_locked_luks_row(
                 title.clone(),
                 cx,
                 move |this, _, window, cx| {
-                    this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
+                    this.mount_drive(to_mount.clone(), window, cx);
                 },
             )
         })
-        .child(chrome_icon(ws, LucideIcon::Lock, ICON_SIZE).text_color(solid(p.status_warning)))
-        .child(sidebar_row_label(title, false, p))
-        .child(luks_badge(ws, p))
+        .child(
+            chrome_icon(ws, unmounted_drive_icon(drive), ICON_SIZE).text_color(solid(icon_color)),
+        )
+        .child(unmounted_drive_name(ws, title, p))
+        .when(drive.locked, |el| el.child(luks_badge(ws, p)))
+}
+
+/// The dimmed drive name above "Not mounted", where a mounted drive has its usage bar.
+fn unmounted_drive_name(
+    ws: &Workspace,
+    title: SharedString,
+    p: Palette,
+) -> impl IntoElement + use<> {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .text_color(solid(p.text_muted))
+        .child(div().w_full().truncate().text_xs().child(title))
+        .child(div().text_size(ws.ui_px(10.)).child("Not mounted"))
 }
 
 fn luks_badge(ws: &Workspace, p: Palette) -> impl IntoElement + use<> {

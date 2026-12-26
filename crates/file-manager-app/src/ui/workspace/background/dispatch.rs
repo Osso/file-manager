@@ -56,10 +56,10 @@ impl Workspace {
             DriveEvent::VolumesListed {
                 started,
                 volumes,
-                locked_luks,
-            } => self.apply_volumes_listed(started, volumes, locked_luks, cx),
-            DriveEvent::LuksUnlockFinished { tab_id, result } => {
-                self.apply_luks_unlock_result(tab_id, result, window, cx)
+                unmounted,
+            } => self.apply_volumes_listed(started, volumes, unmounted, cx),
+            DriveEvent::MountFinished { tab_id, result } => {
+                self.apply_mount_result(tab_id, result, window, cx)
             }
         }
     }
