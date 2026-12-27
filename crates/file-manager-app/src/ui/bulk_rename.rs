@@ -136,7 +136,7 @@ fn render_title(total: usize, p: Palette) -> impl IntoElement {
         .child(
             Icon::new(LucideIcon::Pencil)
                 .small()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
         .child(
             div()
@@ -426,9 +426,9 @@ fn preview_row_colors(idx: usize, row: &BulkRenamePreviewRow, p: Palette) -> (Hs
         solid(p.bg_base)
     };
     let (arrow, name) = match (&row.conflict, row.changed) {
-        (Some(_), true) => (p.accent_primary, p.status_error),
+        (Some(_), true) => (p.accent_text(), p.status_error),
         (Some(_), false) => (p.text_muted, p.status_error),
-        (None, true) => (p.accent_primary, p.text_primary),
+        (None, true) => (p.accent_text(), p.text_primary),
         (None, false) => (p.text_muted, p.text_muted),
     };
     (row_bg, arrow, name)

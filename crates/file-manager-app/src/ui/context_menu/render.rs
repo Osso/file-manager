@@ -163,7 +163,7 @@ fn menu_item_label(
         MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
         MenuIcon::Check(true) => Icon::new(LucideIcon::Check)
             .xsmall()
-            .text_color(solid(p.accent_primary)),
+            .text_color(solid(p.accent_text())),
         MenuIcon::Check(false) => Icon::empty().xsmall(),
     };
     h_flex()

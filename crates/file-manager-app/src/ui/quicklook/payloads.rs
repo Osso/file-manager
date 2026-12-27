@@ -460,6 +460,6 @@ fn folder_badge(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
         .child(
             Icon::new(LucideIcon::Folder)
                 .large()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
 }

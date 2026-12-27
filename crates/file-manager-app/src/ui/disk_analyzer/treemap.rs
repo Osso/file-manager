@@ -331,7 +331,7 @@ fn render_hover_info((parent_prefix, item_name, size_pct): HoverInfo, p: Palette
                 .flex_shrink_0()
                 .text_xs()
                 .font_semibold()
-                .text_color(solid(p.accent_primary))
+                .text_color(solid(p.accent_text()))
                 .child(size_pct),
         )
 }

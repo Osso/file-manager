@@ -188,7 +188,7 @@ fn render_search_bar(
         .child(
             Icon::new(LucideIcon::Search)
                 .small()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
         .child(query_field(&state.input))
         .child(render_scope_switch(state, cx))

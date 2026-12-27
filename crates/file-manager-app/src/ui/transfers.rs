@@ -107,7 +107,7 @@ fn transfer_status_line(
                     snap.fraction() * 100.0
                 )
                 .into(),
-                p.accent_primary,
+                p.accent_text(),
             )
         }
         TransferStatus::Paused => ("Paused".into(), p.status_warning),

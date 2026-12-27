@@ -66,7 +66,7 @@ impl Render for DragBadgeView {
             .child(
                 Icon::new(LucideIcon::FolderOpen)
                     .xsmall()
-                    .text_color(solid(p.accent_primary)),
+                    .text_color(solid(p.accent_text())),
             )
             .child(
                 div()

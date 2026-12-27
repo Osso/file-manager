@@ -69,7 +69,7 @@ fn render_trash_title(summary: SharedString, p: Palette) -> impl IntoElement {
         .child(
             Icon::new(LucideIcon::Trash)
                 .small()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
         .child(
             v_flex()

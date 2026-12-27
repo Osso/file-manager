@@ -1,10 +1,11 @@
 """Check that Noctalia recolors the running app in a private headless session."""
 
+import argparse
+import colorsys
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -36,20 +37,29 @@ def screenshot_pixels() -> bytes:
     return ppm.split(b"\n", 3)[3]
 
 
+def offsets_in_hue(pixels: bytes, color: str) -> set[int]:
+    """Where strongly coloured pixels have the hue of `color`; buttons shade their accent."""
+    def hue(pixel: bytes) -> float:
+        return colorsys.rgb_to_hsv(*pixel)[0]
+
+    wanted = hue(bytes.fromhex(color[1:]))
+    in_hue = {
+        pixel for pixel in {pixels[i:i + 3] for i in range(0, len(pixels), 3)}
+        if max(pixel) - min(pixel) > 100 and abs(hue(pixel) - wanted) < 0.03
+    }
+    return {i for i in range(0, len(pixels), 3) if pixels[i:i + 3] in in_hue}
+
+
 def check_replacement(config: Path) -> None:
-    # The New Folder prompt has a solid primary button and stays open across reload.
-    before = screenshot_pixels()
-    first = bytes.fromhex(FIRST[1:])
-    offsets = [i for i in range(0, len(before), 3) if before[i:i + 3] == first]
+    # The New Folder prompt has a primary button and stays open across reload.
+    offsets = offsets_in_hue(screenshot_pixels(), FIRST)
     if len(offsets) < MIN_PIXELS:
         raise RuntimeError(f"Expected {FIRST} on the Create button, found {len(offsets)} pixels")
 
     replace_primary(config, SECOND)
-    second = bytes.fromhex(SECOND[1:])
     deadline = time.monotonic() + 10
     while True:
-        after = screenshot_pixels()
-        changed = sum(after[i:i + 3] == second for i in offsets)
+        changed = len(offsets & offsets_in_hue(screenshot_pixels(), SECOND))
         if changed >= MIN_PIXELS:
             print(f"{changed} pixels changed from {FIRST} to {SECOND}")
             return
@@ -93,12 +103,18 @@ def check(binary: Path, home: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--seed":
-        seed(Path(sys.argv[2]))
-    elif len(sys.argv) == 3 and sys.argv[1] == "--replace":
-        check_replacement(Path(sys.argv[2]))
-    elif len(sys.argv) == 2:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", nargs="?", type=Path, help="the file-manager binary to test")
+    step = parser.add_mutually_exclusive_group()
+    step.add_argument("--seed", type=Path, metavar="CONFIG", help="internal: write the test settings")
+    step.add_argument("--replace", type=Path, metavar="CONFIG", help="internal: change the accent")
+    args = parser.parse_args()
+    if args.seed:
+        seed(args.seed)
+    elif args.replace:
+        check_replacement(args.replace)
+    elif args.binary:
         with tempfile.TemporaryDirectory() as tmp:
-            check(Path(sys.argv[1]).resolve(strict=True), Path(tmp).resolve())
+            check(args.binary.resolve(strict=True), Path(tmp).resolve())
     else:
-        sys.exit("Usage: python3 scripts/test-noctalia.py <file-manager-binary>")
+        parser.error("name the file-manager binary to test")

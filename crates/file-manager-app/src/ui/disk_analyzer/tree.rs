@@ -580,17 +580,17 @@ fn tree_node_icon(
     let is_multi_root = tree.is_virtual_multi_root;
     let is_root = row.id == tree.root;
     if is_multi_root && is_root {
-        (LucideIcon::Monitor, p.accent_primary)
+        (LucideIcon::Monitor, p.accent_text())
     } else if (is_multi_root && node.parent == Some(tree.root)) || (is_root && has_capacity) {
-        (LucideIcon::HardDrive, p.accent_primary)
+        (LucideIcon::HardDrive, p.accent_text())
     } else if node.is_access_denied() {
         (LucideIcon::Lock, p.status_error)
     } else if node.is_symlink() {
         (LucideIcon::Link, p.status_info)
     } else if node.is_dir() && row.is_expanded {
-        (LucideIcon::FolderOpen, p.accent_primary)
+        (LucideIcon::FolderOpen, p.accent_text())
     } else if node.is_dir() {
-        (LucideIcon::Folder, p.accent_primary)
+        (LucideIcon::Folder, p.accent_text())
     } else {
         (LucideIcon::File, p.text_secondary)
     }

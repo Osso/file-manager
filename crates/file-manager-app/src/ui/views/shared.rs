@@ -160,7 +160,7 @@ pub(in crate::ui) fn render_group_header(
                 .flex_shrink_0()
                 .text_size(ws.ui_px(11.))
                 .font_semibold()
-                .text_color(solid(p.accent_primary))
+                .text_color(solid(p.accent_text()))
                 .child(header_text),
         )
         .child(div().flex_1().h(px(1.)).bg(p.border_cut()))

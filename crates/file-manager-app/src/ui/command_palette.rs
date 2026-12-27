@@ -434,7 +434,7 @@ fn render_palette_input_bar(
         .child(
             Icon::new(LucideIcon::Terminal)
                 .small()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
         .child(query_field(&state.input))
         .child(
@@ -532,7 +532,7 @@ fn render_palette_row(
 /// Icon, category chip and title of a palette row.
 fn render_palette_row_label(item: PaletteItem, selected: bool, p: Palette) -> impl IntoElement {
     let icon_color = if selected {
-        p.accent_primary
+        p.accent_text()
     } else {
         p.text_secondary
     };

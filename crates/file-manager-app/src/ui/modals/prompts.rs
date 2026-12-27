@@ -177,7 +177,7 @@ fn open_with_app_label(app: &DesktopAppEntry, p: Palette) -> impl IntoElement {
         .min_w_0()
         .gap_2()
         .items_center()
-        .child(Icon::new(icon).xsmall().text_color(solid(p.accent_primary)))
+        .child(Icon::new(icon).xsmall().text_color(solid(p.accent_text())))
         .child(
             div()
                 .truncate()

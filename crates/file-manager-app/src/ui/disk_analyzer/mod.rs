@@ -256,7 +256,7 @@ fn drive_badge(p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
         .child(
             Icon::new(LucideIcon::HardDrive)
                 .large()
-                .text_color(solid(p.accent_primary)),
+                .text_color(solid(p.accent_text())),
         )
 }
 

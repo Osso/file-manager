@@ -209,7 +209,7 @@ fn render_pdf_page_label(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let label_hex = if pdf.loading_page.is_some() {
-        p.accent_primary
+        p.accent_text()
     } else {
         p.text_primary
     };

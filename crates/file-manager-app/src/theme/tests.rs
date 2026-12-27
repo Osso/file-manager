@@ -189,3 +189,19 @@ fn a_removed_font_family_goes_back_to_the_default() {
         (sans, mono)
     );
 }
+
+/// Ayu's light accent is about 2:1 on a light surface; a dark theme keeps the accent.
+#[test]
+fn accent_text_is_readable_on_light_surfaces() {
+    let palette = |dark| {
+        let mut p = resolve_palette(ThemePreset::PiSystem, AccentPreset::System, dark);
+        p.accent_primary = 0xff8f40;
+        p
+    };
+    let light = palette(false);
+    for surface in [light.bg_base, light.bg_surface, light.bg_elevated] {
+        let contrast = gpui_widgets::contrast(solid(light.accent_text()), solid(surface));
+        assert!(contrast >= 4.45, "{contrast} on {surface:06x}");
+    }
+    assert_eq!(palette(true).accent_text(), 0xff8f40);
+}

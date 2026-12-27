@@ -200,13 +200,22 @@ fn apply_panel_colors(c: &mut ThemeColor, p: Palette) {
     c.list_hover = bg_elevated;
     c.list_active = bg_elevated;
     c.list_active_border = primary;
-    c.list_highlight_foreground = primary;
+    c.list_highlight_foreground = solid(p.accent_text());
 
     apply_bar_colors(c, p);
 
-    c.link = primary;
-    c.link_hover = solid(p.accent_hover);
-    c.link_active = solid(p.accent_active);
+    let link = |accent_primary| {
+        solid(
+            Palette {
+                accent_primary,
+                ..p
+            }
+            .accent_text(),
+        )
+    };
+    c.link = link(p.accent_primary);
+    c.link_hover = link(p.accent_hover);
+    c.link_active = link(p.accent_active);
 }
 
 /// The tab bar and tabs, the title and status bars, and the scrollbars.
@@ -230,7 +239,8 @@ fn apply_bar_colors(c: &mut ThemeColor, p: Palette) {
     c.scrollbar_thumb_hover = solid(p.resize_hover);
 }
 
-/// Draw the edge around the whole field without registering the editor twice in Tab order.
+/// A text field's frame, with its content centred in the height. It draws the edge around the
+/// whole field without registering the editor twice in Tab order.
 #[derive(IntoElement)]
 pub struct InputWell {
     pub state: Entity<InputState>,
@@ -240,7 +250,10 @@ pub struct InputWell {
 impl RenderOnce for InputWell {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focused = self.state.focus_handle(cx).is_focused(window);
-        self.frame.well(&gpui_widgets::Palette::of(cx), focused)
+        self.frame
+            .flex()
+            .items_center()
+            .well(&gpui_widgets::Palette::of(cx), focused)
     }
 }
 
@@ -263,8 +276,6 @@ pub fn query_field(state: &Entity<InputState>) -> InputWell {
             .rounded_md()
             .flex_1()
             .min_w_0()
-            .flex()
-            .items_center()
             .child(field_editor(state, Size::Small)),
     }
 }
@@ -272,7 +283,7 @@ pub fn query_field(state: &Entity<InputState>) -> InputWell {
 /// Returns the semantic Lucide icon and flat accent color for a file category.
 pub fn file_kind_visual(kind: FileKind, p: Palette) -> (LucideIcon, u32) {
     match kind {
-        FileKind::Folder => (LucideIcon::Folder, p.accent_primary),
+        FileKind::Folder => (LucideIcon::Folder, p.accent_text()),
         FileKind::Image => (LucideIcon::FileImage, p.status_violet),
         FileKind::Video => (LucideIcon::Film, p.media_video),
         FileKind::Audio => (LucideIcon::Music, p.media_audio),

@@ -176,7 +176,7 @@ fn tab_colors(is_active: bool, p: Palette) -> (Hsla, Hsla, u32, u32) {
         (
             p.input_bg(),
             p.border_cut(),
-            p.accent_primary,
+            p.accent_text(),
             p.text_primary,
         )
     } else {

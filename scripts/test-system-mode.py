@@ -90,6 +90,9 @@ def check(binary: Path, home: Path, out: Path) -> None:
     (folder / "notes.txt").write_text("notes\n")
     settings = home / "config.toml"
     settings.write_text('[appearance]\ntheme = "pi_system"\nreduce_motion = true\n')
+    # Ayu's light accent: too pale for text on a light surface.
+    accent = home / "colors.json"
+    accent.write_text('{"mPrimary": "#ff8f40", "mOnPrimary": "#f8f9fa"}')
     this = 'python3 "$SYSTEM_MODE_TEST"'
     env = {
         **os.environ,
@@ -98,6 +101,7 @@ def check(binary: Path, home: Path, out: Path) -> None:
         "SMOKE_SESSION": "",
         "SMOKE_SEED": (
             f'install -D "{settings}" "$XDG_CONFIG_HOME/file-manager/config.toml"; '
+            f'install -D "{accent}" "$XDG_CONFIG_HOME/noctalia/colors.json"; '
             f"{this} --portal & gdbus wait --session --timeout 10 {PORTAL}"
         ),
         "SMOKE_STEP": "1",
@@ -107,6 +111,8 @@ def check(binary: Path, home: Path, out: Path) -> None:
     steps = [
         f"start:@{this} --expect dark",
         f"light:@{this} --switch light",
+        "prompt:-M ctrl -M shift -k n -m shift -m ctrl",
+        "close:-k Escape",
         f"dark:@{this} --switch dark",
         "settings:-M ctrl -k comma -m ctrl",
         f"settings-light:@{this} --switch light",

@@ -126,7 +126,7 @@ fn truncated_row_name(label: SharedString, color_hex: u32) -> Div {
 /// The text colours of the icon and the name of a row that is shown or hidden.
 fn visibility_colors(visible: bool, p: Palette) -> (u32, u32) {
     if visible {
-        (p.accent_primary, p.text_primary)
+        (p.accent_text(), p.text_primary)
     } else {
         (p.text_muted, p.text_muted)
     }
@@ -300,7 +300,7 @@ fn render_pinned_row(
         cx,
     )
     .child(
-        grip_and_icon(LucideIcon::Pin, p.accent_primary, p)
+        grip_and_icon(LucideIcon::Pin, p.accent_text(), p)
             .child(truncated_row_name(label, p.text_primary)),
     )
     .child(
