@@ -7,6 +7,7 @@ mod mime;
 mod mime_cache;
 mod open_with;
 mod thumbnail_cache;
+mod thumbnailer;
 
 pub use icons::{
     decode_image_file_to_bgra, decode_oriented_image, extract_linux_system_icon,
@@ -22,6 +23,7 @@ pub use open_with::{
 };
 
 pub(crate) use open_with::split_exec;
+pub(crate) use thumbnailer::needs_thumbnailer;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

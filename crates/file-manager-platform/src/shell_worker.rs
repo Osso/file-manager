@@ -78,14 +78,16 @@ impl Default for ThumbnailRequest {
 
 type ThumbCallback = Box<dyn FnOnce(Option<RawBgraImage>) + Send>;
 
+struct ThumbnailJob {
+    path: PathBuf,
+    size_px: i32,
+    allow_icon_fallback: bool,
+    request: ThumbnailRequest,
+    on_ready: ThumbCallback,
+}
+
 enum ShellJob {
-    Thumbnail {
-        path: PathBuf,
-        size_px: i32,
-        allow_icon_fallback: bool,
-        request: ThumbnailRequest,
-        on_ready: ThumbCallback,
-    },
+    Thumbnail(ThumbnailJob),
     SystemIcon {
         target: SystemIconRequest,
         size_px: i32,
@@ -96,6 +98,10 @@ enum ShellJob {
 /// Decoding a camera photo takes about 100 ms, so one thread fills a Grid screen in seconds.
 /// Each thread can hold one full-size decoded image.
 const WORKER_THREADS: usize = 4;
+
+/// Threads that wait for thumbnailer programs, apart from the others: a folder of 3D models
+/// takes seconds per file and must not hold up pictures and icons.
+const THUMBNAILER_THREADS: usize = 2;
 
 /// Handle to the background thumbnail and icon worker threads.
 #[derive(Clone)]
@@ -108,30 +114,44 @@ impl ShellWorker {
     pub fn spawn() -> Self {
         Self::spawn_with(
             WORKER_THREADS,
+            crate::linux_desktop::needs_thumbnailer,
             crate::linux_desktop::extract_linux_thumbnail,
             crate::linux_desktop::extract_linux_system_icon,
         )
     }
 
-    fn spawn_with<F, G>(threads: usize, extract_thumbnail: F, extract_icon: G) -> Self
+    /// `threads` workers; a thumbnail `is_slow` names goes on to the thumbnailer threads.
+    fn spawn_with<S, F, G>(
+        threads: usize,
+        is_slow: S,
+        extract_thumbnail: F,
+        extract_icon: G,
+    ) -> Self
     where
+        S: Fn(&Path, i32) -> bool + Send + Sync + 'static,
         F: Fn(&Path, i32, bool) -> Option<RawBgraImage> + Send + Sync + 'static,
         G: Fn(&SystemIconRequest, i32) -> Option<RawBgraImage> + Send + Sync + 'static,
     {
-        let (tx, rx) = channel::<ShellJob>();
-        let rx = Arc::new(Mutex::new(rx));
-        let extract = Arc::new((extract_thumbnail, extract_icon));
-        for _ in 0..threads {
-            let (rx, extract) = (rx.clone(), extract.clone());
-            thread::Builder::new()
-                .name("file-manager-shell-worker".to_string())
-                .spawn(move || {
-                    while let Some(job) = next_job(&rx) {
-                        run_job(job, &extract.0, &extract.1);
-                    }
-                })
-                .expect("failed to spawn shell worker thread");
-        }
+        let extract_thumbnail = Arc::new(extract_thumbnail);
+        let extract = extract_thumbnail.clone();
+        let slow_tx = spawn_threads(
+            THUMBNAILER_THREADS,
+            "file-manager-thumbnailer",
+            move |job| run_thumbnail_job(job, &*extract),
+        );
+        let tx = spawn_threads(threads, "file-manager-shell-worker", move |job| match job {
+            ShellJob::Thumbnail(job)
+                if !job.request.is_cancelled() && is_slow(&job.path, job.size_px) =>
+            {
+                let _ = slow_tx.send(job);
+            }
+            ShellJob::Thumbnail(job) => run_thumbnail_job(job, &*extract_thumbnail),
+            ShellJob::SystemIcon {
+                target,
+                size_px,
+                on_ready,
+            } => on_ready(extract_icon(&target, size_px)),
+        });
         Self { tx }
     }
 
@@ -163,13 +183,13 @@ impl ShellWorker {
         request: ThumbnailRequest,
         on_ready: impl FnOnce(Option<RawBgraImage>) + Send + 'static,
     ) {
-        let _ = self.tx.send(ShellJob::Thumbnail {
+        let _ = self.tx.send(ShellJob::Thumbnail(ThumbnailJob {
             path,
             size_px,
             allow_icon_fallback,
             request,
             on_ready: Box::new(on_ready),
-        });
+        }));
     }
 
     /// Queues an asynchronous icon-theme lookup (icon-only, never content thumbnail).
@@ -187,37 +207,46 @@ impl ShellWorker {
     }
 }
 
-/// The next queued job; `None` once every `ShellWorker` handle is dropped.
-fn next_job(rx: &Mutex<Receiver<ShellJob>>) -> Option<ShellJob> {
+/// Starts `threads` threads called `name` that run the jobs sent to the returned sender.
+fn spawn_threads<J: Send + 'static>(
+    threads: usize,
+    name: &str,
+    run: impl Fn(J) + Send + Sync + 'static,
+) -> Sender<J> {
+    let (tx, rx) = channel::<J>();
+    let rx = Arc::new(Mutex::new(rx));
+    let run = Arc::new(run);
+    for _ in 0..threads {
+        let (rx, run) = (rx.clone(), run.clone());
+        thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || {
+                while let Some(job) = next_job(&rx) {
+                    run(job);
+                }
+            })
+            .expect("failed to spawn shell worker thread");
+    }
+    tx
+}
+
+/// The next queued job; `None` once every sender is dropped.
+fn next_job<J>(rx: &Mutex<Receiver<J>>) -> Option<J> {
     // The lock guards only the receiver, which a panicking job never holds.
     let rx = rx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     rx.recv().ok()
 }
 
-fn run_job(
-    job: ShellJob,
-    extract_thumbnail: &impl Fn(&Path, i32, bool) -> Option<RawBgraImage>,
-    extract_icon: &impl Fn(&SystemIconRequest, i32) -> Option<RawBgraImage>,
+/// Answers `job`: its picture, or none when it was cancelled in the queue.
+fn run_thumbnail_job(
+    job: ThumbnailJob,
+    extract: &impl Fn(&Path, i32, bool) -> Option<RawBgraImage>,
 ) {
-    match job {
-        ShellJob::Thumbnail {
-            path,
-            size_px,
-            allow_icon_fallback,
-            request,
-            on_ready,
-        } => {
-            let result = request
-                .begin()
-                .then(|| extract_thumbnail(&path, size_px, allow_icon_fallback));
-            on_ready(result.flatten());
-        }
-        ShellJob::SystemIcon {
-            target,
-            size_px,
-            on_ready,
-        } => on_ready(extract_icon(&target, size_px)),
-    }
+    let result = job
+        .request
+        .begin()
+        .then(|| extract(&job.path, job.size_px, job.allow_icon_fallback));
+    (job.on_ready)(result.flatten());
 }
 
 #[cfg(test)]
@@ -270,7 +299,7 @@ mod tests {
         };
 
         // One thread: the cancelled job must still be queued when it is cancelled.
-        let worker = ShellWorker::spawn_with(1, extractor, icon_extractor);
+        let worker = ShellWorker::spawn_with(1, |_, _| false, extractor, icon_extractor);
         let (events_tx, events_rx) = channel::<(&'static str, Option<RawBgraImage>)>();
 
         let running_request = ThumbnailRequest::new();
@@ -355,7 +384,8 @@ mod tests {
                 Some(test_image())
             }
         };
-        let worker = ShellWorker::spawn_with(3, extractor, |_: &SystemIconRequest, _| None);
+        let worker =
+            ShellWorker::spawn_with(3, |_, _| false, extractor, |_: &SystemIconRequest, _| None);
         let (done_tx, done_rx) = channel();
         for name in ["a.jpg", "b.jpg", "c.jpg"] {
             let done_tx = done_tx.clone();
@@ -366,5 +396,53 @@ mod tests {
         for _ in 0..3 {
             assert!(done_rx.recv_timeout(Duration::from_secs(5)).unwrap());
         }
+    }
+
+    /// A folder of 3D models held up every picture behind it when all workers waited for F3D.
+    #[test]
+    fn waiting_thumbnailers_do_not_hold_back_pictures() {
+        let (release_tx, release_rx) = channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let is_model = |path: &Path| path.extension().is_some_and(|ext| ext == "glb");
+        let worker = ShellWorker::spawn_with(
+            1,
+            move |path, _| is_model(path),
+            move |path: &Path, _, _| {
+                if is_model(path) {
+                    let _ = release_rx.lock().unwrap().recv();
+                }
+                Some(test_image())
+            },
+            |_: &SystemIconRequest, _| None,
+        );
+        let (done_tx, done_rx) = channel();
+        let request = |name: &'static str| {
+            let request = ThumbnailRequest::new();
+            let done_tx = done_tx.clone();
+            worker.request_thumbnail_cancellable(
+                PathBuf::from(name),
+                128,
+                false,
+                request.clone(),
+                move |raw| {
+                    let _ = done_tx.send((name, raw.is_some()));
+                },
+            );
+            request
+        };
+        for name in ["a.glb", "b.glb"] {
+            request(name);
+        }
+        let scrolled_past = request("c.glb");
+        request("photo.jpg");
+        let next = || done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(next(), ("photo.jpg", true));
+
+        // A model still waiting for a thumbnailer thread can be cancelled.
+        scrolled_past.cancel();
+        drop(release_tx);
+        let mut models = [next(), next(), next()];
+        models.sort_unstable();
+        assert_eq!(models, [("a.glb", true), ("b.glb", true), ("c.glb", false)]);
     }
 }

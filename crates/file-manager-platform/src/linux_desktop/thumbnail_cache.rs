@@ -99,20 +99,32 @@ fn save_in(
         return image;
     }
     let thumbnail = image.thumbnail(edge, edge);
+    store(cache, path, bucket, &thumbnail);
+    thumbnail
+}
+
+/// Saves the picture a thumbnailer program made of `path` at the `large` size.
+pub(super) fn save_rendered_thumbnail(path: &Path, image: &image::DynamicImage) {
+    if let Some(cache) = cache_dir() {
+        store(&cache, path, "large", image);
+    }
+}
+
+/// Writes `thumbnail` as the picture of `path` in `bucket`; a failure is only logged.
+fn store(cache: &Path, path: &Path, bucket: &str, thumbnail: &image::DynamicImage) {
     let Some(entry) = CacheEntry::read(cache, path) else {
-        return thumbnail;
+        return;
     };
     // Thumbnails of the cache's own files would never end.
     if path.starts_with(&entry.dir) {
-        return thumbnail;
+        return;
     }
-    if let Err(e) = write_png(&entry, bucket, &thumbnail) {
+    if let Err(e) = write_png(&entry, bucket, thumbnail) {
         eprintln!(
             "file-manager: cannot save the thumbnail of {}: {e}",
             path.display()
         );
     }
-    thumbnail
 }
 
 /// Writes under a private name, then renames, so readers never see half a file.

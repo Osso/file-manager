@@ -1,5 +1,6 @@
 //! Freedesktop icon themes (`index.theme` + `Inherits`, GTK and KDE settings) and file
-//! thumbnails (direct image decode, the thumbnail cache, or the themed icon).
+//! thumbnails (the thumbnail cache, direct image decode, a thumbnailer program, or the themed
+//! icon).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 use super::icon_theme::ThemeIndex;
 use super::key_file_entries;
 use super::thumbnail_cache::{read_cached_thumbnail, save_thumbnail};
+use super::thumbnailer::render_model_thumbnail;
 
 /// Each lookup keeps its own snapshot. Refresh can replace it without waiting
 /// for gsettings or letting a pending lookup repopulate the new caches.
@@ -338,7 +340,8 @@ fn svg_thumbnail(path: &Path, max_px: u32) -> Option<RawBgraImage> {
     }
 }
 
-/// Resolves a Linux file thumbnail (direct image decode, Freedesktop cache, or themed icon fallback).
+/// Resolves a Linux file thumbnail (Freedesktop cache, direct image decode, a thumbnailer program
+/// for a 3D model, or themed icon fallback).
 pub fn extract_linux_thumbnail(
     path: &Path,
     size_px: i32,
@@ -371,6 +374,9 @@ pub fn extract_linux_thumbnail(
         && let Some(img) = svg_thumbnail(path, max_px)
     {
         return Some(img);
+    }
+    if let Some(img) = render_model_thumbnail(path) {
+        return Some(image_to_bgra(img, max_px));
     }
 
     if allow_icon_fallback {
