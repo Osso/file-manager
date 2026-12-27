@@ -27,7 +27,7 @@ futures-channel = "0.3"
 futures-util = "0.3"
 gpui-kit = "1.1"
 # Shared bevelled controls and surfaces for gpui-kit.
-gpui-widgets = { git = "https://github.com/Osso/gpui-widgets", rev = "d604e75c2c2955f7a4c49e0637c68975344aafd8" }
+gpui-widgets = { git = "https://github.com/Osso/gpui-widgets", rev = "c63519a99dc443d262f25bde6593ba93880df895" }
 # pi-desktop's look shared with enpass: palette constants and bundled DM Sans.
 pi-theme = { git = "https://github.com/Osso/pi-theme", default-features = false }
 resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }

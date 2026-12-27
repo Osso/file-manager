@@ -9,8 +9,8 @@ use crate::{
     },
 };
 use file_manager_core::{
-    AccentPreset, AppSettings, ConfigLoadResult, DriveKind, GroupBy, InterfaceSize, KnownFolder,
-    KnownFolderKind, ThemePreset, ViewMode, VolumeInfo,
+    AccentPreset, AppSettings, ConfigLoadResult, DriveKind, GroupBy, IconStyle, InterfaceSize,
+    KnownFolder, KnownFolderKind, ThemePreset, ViewMode, VolumeInfo,
 };
 use file_manager_platform::{LaunchIntent, UnmountedVolume};
 use gpui_kit::{
@@ -355,7 +355,11 @@ fn open_window_changes_with_the_system_mode() {
     let system_mode = |scene: &mut Scene, is_dark| {
         scene.update(|ws, _, cx| ws.update(cx, |ws, cx| ws.set_system_mode(is_dark, cx)))
     };
-    scene.appearance(ThemePreset::PiDark, InterfaceSize::Normal);
+    // The desktop's file icons load in the background and would change a frame.
+    scene.change_settings(|settings| {
+        settings.icon_style = IconStyle::Minimal;
+        settings.theme = ThemePreset::PiDark;
+    });
     let pi_dark = scene.capture("pi-forced-dark");
     system_mode(&mut scene, true);
     system_mode(&mut scene, false);
