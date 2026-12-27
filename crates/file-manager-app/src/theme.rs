@@ -204,18 +204,9 @@ fn apply_panel_colors(c: &mut ThemeColor, p: Palette) {
 
     apply_bar_colors(c, p);
 
-    let link = |accent_primary| {
-        solid(
-            Palette {
-                accent_primary,
-                ..p
-            }
-            .accent_text(),
-        )
-    };
-    c.link = link(p.accent_primary);
-    c.link_hover = link(p.accent_hover);
-    c.link_active = link(p.accent_active);
+    c.link = solid(p.accent_text());
+    c.link_hover = solid(p.readable_shade(p.accent_hover));
+    c.link_active = solid(p.readable_shade(p.accent_active));
 }
 
 /// The tab bar and tabs, the title and status bars, and the scrollbars.

@@ -182,14 +182,19 @@ impl Palette {
         solid(self.border_subtle)
     }
 
-    /// The accent as text or an icon. On a light theme it is darkened as far as small text on
-    /// the sidebar, the darkest plain surface, needs.
+    /// The accent as text or an icon.
     pub fn accent_text(self) -> u32 {
+        self.readable_shade(self.accent_primary)
+    }
+
+    /// `color` for text or an icon. On a light theme it is darkened as far as small text on the
+    /// sidebar, the darkest plain surface, needs.
+    pub fn readable_shade(self, color: u32) -> u32 {
         if self.is_dark {
-            return self.accent_primary;
+            return color;
         }
-        let color = gpui_widgets::readable(solid(self.accent_primary), self.sidebar_bg());
-        u32::from(gpui_kit::Rgba::from(color)) >> 8
+        let shade = gpui_widgets::readable(solid(color), self.sidebar_bg());
+        u32::from(gpui_kit::Rgba::from(shade)) >> 8
     }
 
     /// Modal scrim opacity tuned per luminance mode so modals feel balanced in dark & light.
