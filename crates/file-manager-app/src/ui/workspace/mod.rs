@@ -87,7 +87,7 @@ use file_manager_platform::{
     open_item, open_terminal_here, pick_folder_dialog, purge_trash_items,
     redetect_system_icon_theme, refresh_mime_db_if_changed, resolve_picker_filters,
     restore_all_trash_items, restore_trash_items, set_clipboard_files, set_linux_icon_theme,
-    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
+    spawn_video_player, unlock_and_mount_luks, unmount_volume,
 };
 use file_manager_vfs::archive::{
     COMPRESS_CANCELLED, EXTRACT_CANCELLED, ExtractClash, ExtractSummary, ZipSummary,
@@ -551,7 +551,7 @@ pub struct Workspace {
     pub video_playback: Option<VideoPlaybackState>,
     video_generation: u64,
     stale_gpu_images: Vec<Arc<RenderImage>>,
-    _window_bounds_sub: Subscription,
+    _window_subs: [Subscription; 2],
     pub transfers: Vec<TransferJobState>,
     /// Cancel flags of the archive jobs (extractions and compressions) in the drawer,
     /// by job id; a flag's copy in the job thread stops it between items and inside a

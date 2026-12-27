@@ -14,9 +14,15 @@ pub(super) fn render_appearance_section(
         ws.theme_mode_override,
         ws.active_theme_name.as_deref(),
     );
-    let theme_subtitle: SharedString = if ws.settings.theme == ThemePreset::FilesSystem {
+    let system_family = match ws.settings.theme {
+        ThemePreset::FilesSystem => Some("Files"),
+        ThemePreset::PiSystem => Some("pi"),
+        _ => None,
+    };
+    let theme_subtitle: SharedString = if let Some(family) = system_family {
         let mode_label = if ws.system_is_dark { "Dark" } else { "Light" };
-        format!("Follows OS system mode using the Files palette (currently {mode_label}).").into()
+        format!("Follows OS system mode using the {family} palette (currently {mode_label}).")
+            .into()
     } else {
         "Files palettes appear first, followed by Obsidian Dark.".into()
     };
@@ -253,7 +259,7 @@ fn theme_swatch_colors(preset: ThemePreset, system_is_dark: bool, accent: u32) -
         ThemePreset::FilesSystem => accent,
         ThemePreset::FilesDark | ThemePreset::FilesLight => preview.accent_primary,
         ThemePreset::ObsidianDark => AccentPreset::Emerald.primary_hex_for(true),
-        ThemePreset::PiDark => pi_theme::colors::PRIMARY,
+        ThemePreset::PiDark | ThemePreset::PiSystem => pi_theme::colors::PRIMARY,
     };
     (background, border)
 }

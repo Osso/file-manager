@@ -107,10 +107,6 @@ impl Workspace {
     }
 
     pub fn open_settings_modal(&mut self, cx: &mut Context<Self>) {
-        self.system_is_dark = system_prefers_dark_mode();
-        if self.settings.theme == ThemePreset::FilesSystem {
-            apply_theme(self.palette(), &self.settings, cx);
-        }
         self.context_menu = None;
         self.quicklook_open = false;
         self.stop_video_playback();
@@ -129,9 +125,21 @@ impl Workspace {
         if !self.save_settings(cx) {
             return;
         }
-        self.system_is_dark = system_prefers_dark_mode();
-        let p = self.palette();
-        apply_theme(p, &self.settings, cx);
+        self.redraw_in_theme(cx);
+    }
+
+    /// Follows the desktop's light/dark mode while the window is open. A theme that does not
+    /// follow the system keeps its look.
+    pub(crate) fn set_system_mode(&mut self, is_dark: bool, cx: &mut Context<Self>) {
+        if self.system_is_dark != is_dark {
+            self.system_is_dark = is_dark;
+            self.redraw_in_theme(cx);
+        }
+    }
+
+    /// Applies the palette now in effect, also to an open preview, whose text has its colours.
+    fn redraw_in_theme(&mut self, cx: &mut Context<Self>) {
+        apply_theme(self.palette(), &self.settings, cx);
         if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
@@ -306,7 +314,6 @@ impl Workspace {
             settings.restore_tabs_on_startup != self.settings.restore_tabs_on_startup;
         let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
         let hidden_changed = settings.show_hidden_files != self.settings.show_hidden_files;
-        self.system_is_dark = system_prefers_dark_mode();
         super::favorites::sync_favorite_cursor(
             self.active_modal.as_mut(),
             &self.settings.pinned_folders,
@@ -318,16 +325,12 @@ impl Workspace {
         if hidden_changed {
             self.rebuild_disk_views(DiskViewChange::Contents);
         }
-        apply_theme(self.palette(), &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
         if icons_changed {
             set_linux_icon_theme(&self.settings.icon_theme);
             self.invalidate_system_icons(cx);
         }
-        if self.quicklook_open {
-            self.preview_location = None;
-            self.sync_preview_for_selection(cx);
-        }
+        self.redraw_in_theme(cx);
         if restore_changed {
             self.sync_session_preference(window, cx);
         }

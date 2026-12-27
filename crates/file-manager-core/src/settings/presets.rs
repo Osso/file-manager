@@ -22,16 +22,20 @@ pub enum ThemePreset {
     /// pi-desktop's "pi Dark" palette (`pi-desktop/assets/theme.json`): neutral greys.
     #[serde(alias = "pi_dark", alias = "pi")]
     PiDark,
+    /// "pi Dark" or "pi Light", as the OS light/dark theme asks.
+    #[serde(alias = "pi_system")]
+    PiSystem,
 }
 
 impl ThemePreset {
-    /// Ordered list for Settings UI: Files palettes first, then Obsidian.
-    pub const ALL: [Self; 5] = [
+    /// Ordered list for Settings UI: Files palettes first, then Obsidian and pi.
+    pub const ALL: [Self; 6] = [
         Self::FilesSystem,
         Self::FilesDark,
         Self::FilesLight,
         Self::ObsidianDark,
         Self::PiDark,
+        Self::PiSystem,
     ];
 
     pub fn label(self) -> &'static str {
@@ -41,6 +45,7 @@ impl ThemePreset {
             Self::FilesLight => "Files Light",
             Self::ObsidianDark => "Obsidian Dark",
             Self::PiDark => "pi Dark",
+            Self::PiSystem => "System (pi)",
         }
     }
 
@@ -51,13 +56,14 @@ impl ThemePreset {
             Self::FilesLight => "Files Light",
             Self::ObsidianDark => "Obsidian",
             Self::PiDark => "pi Dark",
+            Self::PiSystem => "pi System",
         }
     }
 
     /// Resolves whether the effective surface palette is dark given the OS preference.
     pub fn resolves_dark(self, system_is_dark: bool) -> bool {
         match self {
-            Self::FilesSystem => system_is_dark,
+            Self::FilesSystem | Self::PiSystem => system_is_dark,
             Self::FilesDark | Self::ObsidianDark | Self::PiDark => true,
             Self::FilesLight => false,
         }
@@ -70,6 +76,7 @@ impl ThemePreset {
             Self::FilesLight => "files_light",
             Self::ObsidianDark => "obsidian_dark",
             Self::PiDark => "pi_dark",
+            Self::PiSystem => "pi_system",
         }
     }
 }

@@ -34,7 +34,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash. Empty Trash shows a progress bar (entries deleted of the total).
 - In Settings → Appearance → Accent Color, **System** (the default) follows Noctalia’s `mPrimary` and `mOnPrimary` live when `$XDG_CONFIG_HOME/noctalia/` exists at startup. Without a Noctalia accent, System uses Blue. **Blue** (`pi_blue`) uses `#366ffb` with white text on every theme. Other presets also ignore Noctalia. Both `blue` and `files_blue` still select Files Blue. Explicit `[colors]` or theme-file overrides take priority: `accent` replaces the pair, while `accent_fg` alone replaces only the text color.
-- Customize themes and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
+- Customize themes and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; `pi_system` uses pi Dark or pi Light, as the desktop's light/dark mode asks. The pi colors come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
 
 ## Building from source
 
@@ -186,7 +186,7 @@ Older configurations can contain these obsolete keys. Remove the assignments, no
 [appearance]
 interface_size = "normal" # smallest | small | normal | big | biggest
 font_size_px = 15           # base text size; interface_size scales it
-# pi-desktop's look: theme "pi_dark", accent "pi_blue" and the bundled DM Sans font
+# pi-desktop's look: theme "pi_dark" ("pi_system" also follows light/dark mode), accent "pi_blue" and the bundled DM Sans font
 theme = "pi_dark"
 accent = "pi_blue"
 font_family = "DM Sans"

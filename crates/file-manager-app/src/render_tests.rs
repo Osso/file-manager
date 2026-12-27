@@ -349,6 +349,41 @@ fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
 }
 
 #[test]
+fn open_window_changes_with_the_system_mode() {
+    let mut scene = Scene::open();
+    let directory = scene.directory.clone();
+    let system_mode = |scene: &mut Scene, is_dark| {
+        scene.update(|ws, _, cx| ws.update(cx, |ws, cx| ws.set_system_mode(is_dark, cx)))
+    };
+    scene.appearance(ThemePreset::PiDark, InterfaceSize::Normal);
+    let pi_dark = scene.capture("pi-forced-dark");
+    system_mode(&mut scene, true);
+    system_mode(&mut scene, false);
+    assert!(pi_dark == scene.capture("pi-forced-dark"));
+
+    scene.appearance(ThemePreset::PiSystem, InterfaceSize::Normal);
+    let light = scene.capture("pi-window-light");
+    system_mode(&mut scene, true);
+    assert!(pi_dark == scene.capture("pi-window-dark"));
+    system_mode(&mut scene, false);
+    assert!(light == scene.capture("pi-window-light"));
+
+    scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_new_folder_prompt(directory, window, cx)
+        })
+    });
+    let dialog = scene.capture("pi-dialog-light");
+    system_mode(&mut scene, true);
+    assert!(dialog != scene.capture("pi-dialog-dark"));
+
+    scene.update(|ws, _, cx| ws.update(cx, |ws, cx| ws.open_settings_modal(cx)));
+    let settings = scene.capture("pi-settings-dark");
+    system_mode(&mut scene, false);
+    assert!(settings != scene.capture("pi-settings-light"));
+}
+
+#[test]
 fn dialog_focus_menu_and_interface_size() {
     let mut scene = Scene::open();
     scene.update(|ws, window, cx| ws.update(cx, |ws, cx| ws.open_global_search(window, cx)));

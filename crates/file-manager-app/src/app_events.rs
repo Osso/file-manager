@@ -126,25 +126,14 @@ impl AppEventContext {
             .resolved_theme_path
             .as_ref()
             .map(|p| (p.clone(), read_file_stamp(p)));
-        let sys_dark = system_prefers_dark_mode();
 
         let can_apply = loaded.config_file_error().is_none();
         // A config that did not load keeps the previous theme, so its folder stays watched.
         let mut watch_error = None;
         if can_apply {
             watch_error = self.update_external_theme_watch(&loaded);
-            let p = theme::resolve_palette_with_overrides(
-                &loaded.settings,
-                &loaded.effective_colors,
-                loaded.theme_mode_override,
-                sys_dark,
-            );
-            theme::apply_theme(p, &loaded.settings, cx);
         }
         self.update_each_workspace(cx, |ws, window, cx| {
-            if can_apply {
-                window.set_rem_size(px(theme::effective_rem_size(&loaded.settings)));
-            }
             ws.apply_reloaded_config(loaded.clone(), window, cx);
             if let Some(err) = watch_error.clone() {
                 ws.show_error_toast(err, cx);
@@ -220,13 +209,18 @@ impl AppEventContext {
             });
             return;
         }
+        // The open windows follow the desktop's mode; a new one starts in theirs.
+        let system_is_dark = match self.windows.borrow().last() {
+            Some(open) => open.workspace.read(cx).system_is_dark,
+            None => system_prefers_dark_mode(),
+        };
         // Open an additional window inside this same warm GPUI process.
         let window_count = self.windows.borrow().len();
         let offset = (window_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
         open_workspace_window(
             WorkspaceWindowRequest {
                 config_load: self.new_window_config(cx),
-                system_is_dark: system_prefers_dark_mode(),
+                system_is_dark,
                 intent,
                 session: None,
                 startup_error: None,

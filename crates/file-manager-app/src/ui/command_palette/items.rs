@@ -370,6 +370,7 @@ pub fn all_palette_items(
             ThemePreset::FilesLight => "Theme: Files Light",
             ThemePreset::ObsidianDark => "Theme: Obsidian Dark",
             ThemePreset::PiDark => "Theme: pi Dark",
+            ThemePreset::PiSystem => "Theme: System (pi Auto)",
         };
         items.push(PaletteItem {
             category: "Theme",

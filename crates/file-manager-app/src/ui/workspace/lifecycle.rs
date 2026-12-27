@@ -1,6 +1,7 @@
 //! Window construction, lifecycle and external intents.
 
 use super::*;
+use gpui_kit::WindowAppearance;
 
 /// Use the same folder check for the first tab and the missing-folder notice.
 fn resolve_picker_start(requested: Option<PathBuf>) -> (Location, Option<PathBuf>) {
@@ -53,7 +54,16 @@ impl Workspace {
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
 
-        let window_bounds_sub = Self::observe_bounds(window, cx, initial_session.is_some());
+        let window_subs = [
+            Self::observe_bounds(window, cx, initial_session.is_some()),
+            cx.observe_window_appearance(window, |this, window, cx| {
+                let is_dark = matches!(
+                    window.appearance(),
+                    WindowAppearance::Dark | WindowAppearance::VibrantDark
+                );
+                this.set_system_mode(is_dark, cx);
+            }),
+        ];
         let disk_analyzer = DiskAnalyzerState::new(window, cx);
 
         let mut ws = Self {
@@ -115,7 +125,7 @@ impl Workspace {
             video_playback: None,
             video_generation: 0,
             stale_gpu_images: Vec::new(),
-            _window_bounds_sub: window_bounds_sub,
+            _window_subs: window_subs,
             transfers: Vec::new(),
             archive_job_cancels: HashMap::new(),
             transfer_cursor: None,

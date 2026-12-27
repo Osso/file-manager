@@ -10,7 +10,7 @@ pub(super) const STARTER_TEMPLATE: &str = r###"# ===============================
 # Changes made in the Settings UI preserve your comments in this file.
 
 [appearance]
-# Preset: "files_system" | "files_dark" | "files_light" | "obsidian_dark" | "pi_dark"
+# Preset: "files_system" | "files_dark" | "files_light" | "obsidian_dark" | "pi_dark" | "pi_system"
 theme = "files_system"
 # Accent: "system" | "pi_blue" | "files_blue" | "files_cobalt" | "files_teal" | "emerald" | "violet" | "monochrome"
 accent = "system"

@@ -12,6 +12,7 @@ fn widget_colours_follow_live_theme_and_accent_changes(cx: &mut TestAppContext) 
             ThemePreset::FilesDark,
             ThemePreset::ObsidianDark,
             ThemePreset::PiDark,
+            ThemePreset::PiSystem,
         ] {
             for accent in AccentPreset::ALL {
                 let settings = AppSettings {

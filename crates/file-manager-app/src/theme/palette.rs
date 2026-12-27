@@ -194,7 +194,8 @@ pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark:
     let is_dark = theme.resolves_dark(system_is_dark);
     let surfaces = match (theme, is_dark) {
         (ThemePreset::ObsidianDark, _) => OBSIDIAN_DARK,
-        (ThemePreset::PiDark, _) => PI_DARK,
+        (ThemePreset::PiDark, _) | (ThemePreset::PiSystem, true) => PI_DARK,
+        (ThemePreset::PiSystem, false) => PI_LIGHT,
         (_, true) => FILES_DARK,
         (_, false) => FILES_LIGHT,
     };
@@ -278,6 +279,41 @@ const PI_DARK: Palette = Palette {
     danger_fg: 0xffffff,
 };
 
+/// pi-theme's "pi Light" (`assets/theme.json`), with the same roles as [`PI_DARK`].
+/// The accent fields are filled in by [`resolve_palette`].
+const PI_LIGHT: Palette = Palette {
+    is_dark: false,
+    bg_base: 0xfafafa,
+    bg_surface: 0xf0f0f0,
+    bg_elevated: 0xffffff,
+    bg_hover: pi::over(0x0000000a, 0xfafafa),
+    border_subtle: pi::over(0x0000001f, 0xfafafa),
+    border: pi::over(0x00000026, 0xfafafa),
+    resize_hover: pi::over(0x00000047, 0xfafafa),
+    text_primary: 0x1c1c1c,
+    text_secondary: 0x3a3a3a,
+    text_muted: 0x666666,
+    accent_primary: 0,
+    accent_hover: 0,
+    accent_active: 0,
+    accent_fg: 0,
+    status_success: 0x007a55,
+    status_warning: 0x8f5a00,
+    status_error: 0xc8242c,
+    status_info: 0x1d5fd1,
+    status_violet: 0x7c3aed,
+    media_video: 0xc2185b,
+    media_audio: 0x0e7490,
+    syntax_keyword: 0x7c3aed,
+    syntax_string: 0x007a55,
+    syntax_comment: 0x666666,
+    syntax_type: 0x1d5fd1,
+    syntax_number: 0x8f5a00,
+    danger_hover: 0xd92d36,
+    danger_active: 0xb01f27,
+    danger_fg: 0xffffff,
+};
+
 /// Fluent / WinUI 3 Files Dark palette (deep matte-black surface hierarchy with Files accents & semantics)
 /// The accent fields are filled in by [`resolve_palette`].
 const FILES_DARK: Palette = Palette {
@@ -357,8 +393,8 @@ pub fn resolve_palette_with_overrides(
     system_is_dark: bool,
 ) -> Palette {
     let effective_theme = match theme_mode_override {
-        Some(true) if settings.theme == ThemePreset::FilesLight => ThemePreset::FilesDark,
-        Some(false) if settings.theme != ThemePreset::FilesLight => ThemePreset::FilesLight,
+        Some(true) if !settings.theme.resolves_dark(true) => ThemePreset::FilesDark,
+        Some(false) if settings.theme.resolves_dark(false) => ThemePreset::FilesLight,
         _ => settings.theme,
     };
     let effective_sys_dark = theme_mode_override.unwrap_or(system_is_dark);
