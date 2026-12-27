@@ -313,7 +313,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] The command palette includes paths when the same sidebar name leads to different folders (settings hunt).
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [x] Themes that follow the system (`files_system`, `pi_system`) change open windows when the desktop's light/dark mode changes (settings hunt). `scripts/test-system-mode.py` checks it with a stand-in settings portal.
-- [ ] With the next release, pin gpui-widgets `eb096617391570058ce6ade892cf4bcb01248011` (darker focus borders, ring and text cursor in light mode) and use its `Palette::accent_mark()` for the app's own focus borders.
+- [ ] With the next release, pin gpui-widgets `b66545f3b6d5d5a9add20a850b0f7d8a941c1b0a` (darker focus borders, ring and text cursor in light mode; `Button::option`).
+  - [ ] Use `Palette::accent_mark()` for the app's own focus borders.
+  - [ ] Use `Button::option(on)` for the choices in `ui/modals/appearance.rs`, now grey pressed buttons: a pale accent tint with a check mark (user decision). The app must serve the check icon from `gpui_widgets::icon_asset`.
 - [ ] Trashing to a per-mount Trash writes an absolute `Path=` (the spec wants it relative to the top dir), so a drive mounted elsewhere restores to the old path (trash hunt #4); written by the `trash` crate
 - [x] A failed Trash refresh hides stale counts and bulk buttons, prevents actions on hidden rows and keeps Refresh available. An inaccessible home Trash `info` folder is a read error, not an empty Trash (trash hunt #8).
 - [ ] A Trash reload keeps the cursor row number, not the item, and resets the Shift anchor (trash hunt #5; the row rule is documented)
