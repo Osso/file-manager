@@ -77,10 +77,12 @@ impl Workspace {
                 self.trash_emptying = None;
                 self.show_result_toast(result, ToastKind::Info, cx);
                 self.refresh_trash_items(cx);
+                self.relist_drives();
             }
             TrashEvent::ActionDone { result } => {
                 self.show_result_toast(result, ToastKind::Info, cx);
                 self.refresh_trash_items(cx);
+                self.relist_drives();
             }
         }
     }
@@ -142,6 +144,7 @@ impl Workspace {
                     // `deleted` holds what the worker actually removed, so a
                     // partly failed permanent delete still drops its pins.
                     self.forget_pins_after_deletes(&deleted, cx);
+                    self.relist_drives();
                 }
                 self.apply_disk_trash_result((path, name), permanent, result, cx)
             }

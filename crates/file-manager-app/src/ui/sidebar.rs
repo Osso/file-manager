@@ -14,8 +14,8 @@ use gpui_kit::{
 use gpui_widgets::OwnPress as _;
 
 use crate::theme::{
-    Palette, drive_kind_icon, known_folder_icon, soft_tint, solid, unmounted_drive_icon,
-    usage_bar_color,
+    Palette, drive_kind_icon, format_size, known_folder_icon, soft_tint, solid,
+    unmounted_drive_icon, usage_bar_color,
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::chrome_icon;
@@ -336,7 +336,8 @@ fn render_drives_section(
         })
 }
 
-/// A mounted drive: opens on click, has a context menu, shows its name over a usage bar.
+/// A mounted drive: opens on click, has a context menu, shows its name, its free and total
+/// space, and a usage bar.
 fn render_drive_row(
     ws: &Workspace,
     i: usize,
@@ -354,24 +355,39 @@ fn render_drive_row(
         active,
         cx,
     )
+    .h(dp(48.)) // two lines of text and the bar
     .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
     .child(sidebar_row_icon(ws, drive_kind_icon(vol.kind), active, cx))
-    .child(drive_name_and_usage(vol, p))
+    .child(drive_name_and_usage(ws, vol, p))
 }
 
-/// The drive name above a thin bar filled to its used fraction.
-fn drive_name_and_usage(vol: &VolumeInfo, p: Palette) -> impl IntoElement + use<> {
+/// The drive name, its free and total space, and a thin bar filled to its used fraction.
+fn drive_name_and_usage(ws: &Workspace, vol: &VolumeInfo, p: Palette) -> impl IntoElement + use<> {
     let frac = vol.used_fraction();
     let bar_hex = usage_bar_color(frac, p);
     let title: SharedString = vol.display_name().into();
+    let unit = ws.settings.size_unit;
+    let space = format!(
+        "{} free of {}",
+        format_size(vol.free_bytes, unit),
+        format_size(vol.total_bytes, unit)
+    );
     v_flex()
         .flex_1()
         .min_w_0()
-        .gap(px(3.))
         .child(div().w_full().truncate().child(title))
         .child(
             div()
                 .w_full()
+                .truncate()
+                .text_size(ws.ui_px(10.))
+                .text_color(solid(p.text_secondary))
+                .child(space),
+        )
+        .child(
+            div()
+                .w_full()
+                .mt(px(2.))
                 .h(px(2.))
                 .rounded(px(1.))
                 .bg(solid(p.border_subtle))

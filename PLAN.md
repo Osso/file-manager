@@ -314,6 +314,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] The command palette includes paths when the same sidebar name leads to different folders (settings hunt).
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [x] Themes that follow the system (`files_system`, `pi_system`) change open windows when the desktop's light/dark mode changes (settings hunt). `scripts/test-system-mode.py` checks it with a stand-in settings portal.
+- [x] Drive rows in the sidebar show free and total space as text; it is measured again also after a permanent delete and Empty Trash (user request 2026-12-28).
 - [ ] With the next release, pin gpui-widgets `b66545f3b6d5d5a9add20a850b0f7d8a941c1b0a` (darker focus borders, ring and text cursor in light mode; `Button::option`).
   - [ ] Use `Palette::accent_mark()` for the app's own focus borders.
   - [ ] Use `Button::option(on)` for the choices in `ui/modals/appearance.rs`, now grey pressed buttons: a pale accent tint with a check mark (user decision). The app must serve the check icon from `gpui_widgets::icon_asset`.

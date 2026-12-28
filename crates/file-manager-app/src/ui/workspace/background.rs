@@ -65,7 +65,8 @@ impl Workspace {
             }
             BgEvent::PermanentDeleteFinished { result, deleted } => {
                 self.forget_pins_after_deletes(&deleted, cx);
-                self.finish_shell_op(result.map(Some), true, cx)
+                self.finish_shell_op(result.map(Some), true, cx);
+                self.relist_drives();
             }
             BgEvent::TrashFinished { undo, result } => {
                 if let Some(undo) = undo {

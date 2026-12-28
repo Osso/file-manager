@@ -4,8 +4,8 @@ use super::lifecycle::send_volumes;
 use super::*;
 
 impl Workspace {
-    /// Measures the drives again off the UI thread, so their usage bars follow a transfer
-    /// that just ended (user-approved 2026-12-11).
+    /// Measures the drives again off the UI thread, so their free space follows a transfer
+    /// or permanent delete that just ended (user-approved 2026-12-11).
     pub(super) fn relist_drives(&self) {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn_blocking(move || send_volumes(&tx));

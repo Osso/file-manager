@@ -295,8 +295,10 @@ fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
     let mut scene = Scene::open();
     let here = scene.directory.clone();
     let folder = here.join("ui");
+    // The desktop's file icons load in the background and would change a frame.
     scene.change_settings(|settings| {
-        settings.pinned_folders = vec![here.clone(), folder.clone(), "/missing".into()]
+        settings.icon_style = IconStyle::Minimal;
+        settings.pinned_folders = vec![here.clone(), folder.clone(), "/missing".into()];
     });
     let drive = VolumeInfo {
         root_path: folder.clone(),
@@ -304,8 +306,8 @@ fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
         label: "Backup".into(),
         file_system: "ext4".into(),
         kind: DriveKind::Removable,
-        total_bytes: 100,
-        free_bytes: 40,
+        total_bytes: 476 << 30,
+        free_bytes: 112 << 30,
         can_unmount: true,
     };
     let unmounted = |label: &str, locked| UnmountedVolume {
@@ -345,7 +347,20 @@ fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
         let over = scene.capture(&format!("sidebar-drop-{theme}"));
         assert!(rest != over, "{theme}: the drop target is not marked");
         scene.drag_files(FileDropEvent::Exited);
+
+        // Twice the size with the same used fraction: only the numbers differ.
+        scene.update(|ws, _, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.volumes[0].total_bytes *= 2;
+                ws.volumes[0].free_bytes *= 2;
+                cx.notify();
+            })
+        });
+        let larger = scene.capture(&format!("sidebar-larger-drive-{theme}"));
+        assert!(rest != larger, "{theme}: the drive size is not shown");
     }
+    scene.appearance(ThemePreset::FilesLight, InterfaceSize::Biggest);
+    scene.capture("sidebar-rows-biggest");
 }
 
 #[test]
