@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod dialogs;
 pub mod launch;
 pub mod linux_desktop;
+mod mount_guard;
 pub mod pdf_render;
 pub mod shell_worker;
 pub mod single_instance;

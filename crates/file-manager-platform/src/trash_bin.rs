@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use file_manager_core::count_noun;
 
+use crate::mount_guard::MountGuard;
+
 /// Lightweight display entry representing one item currently in the Trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashEntry {
@@ -325,9 +327,14 @@ pub fn restore_all_trash_items() -> Result<usize, String> {
     )
 }
 
-/// Permanently deletes matching Trash entries by their `id`.
+/// Permanently deletes matching Trash entries by their `id`; none when one of them holds a
+/// mount point.
 pub fn purge_trash_items(ids: &[OsString]) -> Result<usize, String> {
     let matched = trash_items_with_ids(ids, "delete")?;
+    let mounts = MountGuard::read()?;
+    for item in &matched {
+        mounts.check(&trash_data_path(Path::new(&item.id))?)?;
+    }
     let count = matched.len();
     trash::os_limited::purge_all(matched).map_err(|e| {
         let what = count_noun(count, "Trash item");
@@ -416,16 +423,24 @@ fn trash_dir_pairs(dir: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
 }
 
 /// Deletes each `(data, info)` pair: the data tree depth-first, then the info file. An item
-/// that fails is left (with its info file) and the rest are still deleted; returns one error per
+/// that fails, or holds a mount point, is left (with its info file) and the rest are still deleted; returns one error per
 /// failed item. `on_progress` runs after every deleted data entry; `total` is counted up front.
 fn remove_trees_counted(
     pairs: &[(PathBuf, PathBuf)],
     mut on_progress: impl FnMut(EmptyTrashProgress),
 ) -> Vec<String> {
+    let mounts = match MountGuard::read() {
+        Ok(mounts) => mounts,
+        Err(err) => return vec![err],
+    };
     let total = pairs.iter().map(|(data, _)| count_entries(data)).sum();
     let mut progress = EmptyTrashProgress { done: 0, total };
     let mut failures = Vec::new();
     for (data, info) in pairs {
+        if let Err(err) = mounts.check(data) {
+            failures.push(err);
+            continue;
+        }
         let removed = remove_tree(data, &mut |_| {
             progress.done += 1;
             on_progress(progress);

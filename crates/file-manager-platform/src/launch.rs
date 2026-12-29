@@ -499,15 +499,19 @@ pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), St
 }
 
 /// Report each removal, including children of a folder that could only be partly deleted.
-/// The error counts successful top-level items and names every failure.
+/// The error counts successful top-level items and names every failure. An item that is or holds
+/// a mount point is refused before anything in it goes.
 pub fn delete_permanently_batch(
     paths: &[PathBuf],
     mut on_deleted: impl FnMut(&Path),
 ) -> Result<(), String> {
+    let mounts = crate::mount_guard::MountGuard::read()?;
     let mut failures = Vec::new();
     let mut deleted = 0;
     for path in paths {
-        if delete_tree(path, &mut failures, &mut on_deleted) {
+        if let Err(err) = mounts.check(path) {
+            failures.push(err);
+        } else if delete_tree(path, &mut failures, &mut on_deleted) {
             deleted += 1;
         }
     }

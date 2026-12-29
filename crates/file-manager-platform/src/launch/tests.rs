@@ -475,3 +475,85 @@ fn the_stderr_drain_keeps_the_last_non_empty_line() {
     drain_stderr(&mut reader, &slot);
     assert_eq!(slot.lock().unwrap().as_deref(), Some("no newline at end"));
 }
+
+/// Runs the test named `test` again as root of its own mount namespace, where it can mount.
+/// Returns the scratch folder in that run, `None` in the outer one.
+fn mount_test_root(test: &str) -> Option<PathBuf> {
+    if let Some(root) = std::env::var_os("FM_MOUNT_TEST_ROOT") {
+        return Some(root.into());
+    }
+    let root = std::env::temp_dir().join(format!("fm-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let out = Command::new("unshare")
+        .args(["-rm", "--"])
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("launch::tests::{test}"), "--nocapture"])
+        .env("FM_MOUNT_TEST_ROOT", &root)
+        .env("XDG_DATA_HOME", root.join("data"))
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let log = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && log.contains("test result: ok. 1 passed"),
+        "{log}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    None
+}
+
+/// Deleting a folder that holds a bind mount, or the mount itself, erased the mounted files
+/// before it failed. A link to the mounted folder is only a link and goes.
+#[test]
+fn a_permanent_delete_leaves_a_folder_with_a_mount_inside() {
+    let Some(root) = mount_test_root("a_permanent_delete_leaves_a_folder_with_a_mount_inside")
+    else {
+        return;
+    };
+    let (kept, project, plain) = (root.join("kept"), root.join("project"), root.join("plain"));
+    let mount = project.join("sub/mounted here");
+    let trashed = root.join("data/Trash/files/old/mounted");
+    for dir in [
+        &kept,
+        &mount,
+        &plain,
+        &trashed,
+        &root.join("data/Trash/info"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(kept.join("precious.txt"), "keep").unwrap();
+    std::fs::write(project.join("own.txt"), "own").unwrap();
+    std::os::unix::fs::symlink(&kept, plain.join("link")).unwrap();
+    std::os::unix::fs::symlink(&root, root.join("alias")).unwrap();
+    let info = root.join("data/Trash/info/old.trashinfo");
+    std::fs::write(
+        &info,
+        "[Trash Info]\nPath=/tmp/old\nDeletionDate=2026-01-01T10:00:00\n",
+    )
+    .unwrap();
+    for target in [&mount, &trashed] {
+        let status = Command::new("mount")
+            .arg("--bind")
+            .args([&kept, target])
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+    }
+
+    let paths = [root.join("alias/project"), mount.clone(), plain.clone()];
+    let err = delete_permanently_batch(&paths, |_| {}).unwrap_err();
+    assert!(err.starts_with("Deleted 1 of 3 items."), "{err}");
+    assert!(err.contains("sub/mounted here\". Unmount it"), "{err}");
+    assert!(!plain.exists() && project.join("own.txt").exists());
+
+    let purge = crate::purge_trash_items(&[info.clone().into()]).unwrap_err();
+    assert!(purge.contains("Unmount it first"), "{purge}");
+    let empty = crate::empty_trash(|_| {}).unwrap_err();
+    assert!(empty.contains("Unmount it first"), "{empty}");
+    assert!(info.exists());
+    assert_eq!(
+        std::fs::read_to_string(kept.join("precious.txt")).unwrap(),
+        "keep"
+    );
+}
