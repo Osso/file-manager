@@ -4,6 +4,21 @@ use super::{AppSettings, SidebarSection};
 use crate::entry::{KnownFolder, KnownFolderKind};
 use std::path::{Path, PathBuf};
 
+/// Where `path` is after `moves`, by the deepest `old` at or above it; `None` when it stayed.
+fn path_after_moves(path: &Path, moves: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
+    let (old, new) = moves
+        .iter()
+        .filter(|(old, _)| path.starts_with(old))
+        .max_by_key(|(old, _)| old.components().count())?;
+    let rest = path.strip_prefix(old).ok()?;
+    // `join("")` would add a trailing `/` to the moved folder itself.
+    Some(if rest.as_os_str().is_empty() {
+        new.clone()
+    } else {
+        new.join(rest)
+    })
+}
+
 impl AppSettings {
     /// Pins a folder to the sidebar and Favorites, assigning it a free jump key. Returns
     /// `false` when it is already pinned.
@@ -32,19 +47,7 @@ impl AppSettings {
     /// name prefix (`/a/pin` vs `/a/pin2`) is not under `old` and stays. Metadata only:
     /// callers save settings.
     pub fn rewrite_pinned_after_moves(&mut self, moves: &[(PathBuf, PathBuf)]) -> bool {
-        let moved = |path: &Path| {
-            let (old, new) = moves
-                .iter()
-                .filter(|(old, _)| path.starts_with(old))
-                .max_by_key(|(old, _)| old.components().count())?;
-            let rest = path.strip_prefix(old).ok()?;
-            // `join("")` would add a trailing `/` to the moved folder itself.
-            Some(if rest.as_os_str().is_empty() {
-                new.clone()
-            } else {
-                new.join(rest)
-            })
-        };
+        let moved = |path: &Path| path_after_moves(path, moves);
         // A folder merged into one that is pinned itself: that pin and its key stay the only ones.
         let staying: Vec<PathBuf> = self
             .pinned_folders

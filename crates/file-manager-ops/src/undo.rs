@@ -227,12 +227,7 @@ impl UndoAction {
             // A new folder: something there since (a link to a folder too) is an error.
             Self::CreateDir { path } => std::fs::create_dir(path)
                 .map_err(|e| format!("Failed to redo folder creation: {e}")),
-            Self::CreateFile { path } => std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
-                .map(drop)
-                .map_err(|e| format!("Failed to redo file creation: {e}")),
+            Self::CreateFile { path } => redo_create_file(path),
             Self::Copy {
                 created,
                 replaced,
@@ -274,6 +269,16 @@ fn trash_existing_copies(created: &[PathBuf]) -> Result<(), String> {
 fn undo_create_file(path: &PathBuf) -> Result<(), String> {
     check_still_created(path, std::fs::FileType::is_file, "file")?;
     move_to_trash(std::slice::from_ref(path))
+}
+
+/// Makes the empty file again; something there since is an error.
+fn redo_create_file(path: &Path) -> Result<(), String> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(drop)
+        .map_err(|e| format!("Failed to redo file creation: {e}"))
 }
 
 /// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and

@@ -119,3 +119,44 @@ fn undo_skips_a_missing_copy_and_preserves_in_place_edits_for_redo() {
     assert_eq!(fs::read(a).unwrap(), b"unrelated");
     assert!(trash_contents().is_empty());
 }
+
+/// Two files named `a` and two folders named `dir`, from different folders, copied in one job
+/// with Overwrite. Undo stopped with "another item is at" for its own second copy.
+#[test]
+fn undo_of_a_copy_of_items_with_the_same_name_restores_the_destination() {
+    let test = "undo_of_a_copy_of_items_with_the_same_name_restores_the_destination";
+    let Some(root) = crate::private_trash(module_path!(), test) else {
+        return;
+    };
+    let dst = root.join("dst");
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(dst.join("a"), b"original").unwrap();
+    let mut sources = Vec::new();
+    for from in ["one", "two"] {
+        let dir = root.join(from).join("dir");
+        fs::create_dir_all(dir.join(format!("only {from}"))).unwrap();
+        fs::write(dir.join("b"), from).unwrap();
+        fs::write(root.join(from).join("a"), from).unwrap();
+        sources.extend([root.join(from).join("a"), dir]);
+    }
+    let (status, undo, prompts) = run_answering(
+        TransferKind::Copy,
+        sources,
+        dst.clone(),
+        ConflictResolution::Overwrite,
+    );
+    assert_eq!((status, prompts), (TransferStatus::Completed, 3));
+    let assert_copied = || {
+        assert_eq!(fs::read(dst.join("a")).unwrap(), b"two");
+        assert_eq!(fs::read(dst.join("dir/b")).unwrap(), b"two");
+        assert!(dst.join("dir/only one").is_dir() && dst.join("dir/only two").is_dir());
+    };
+    assert_copied();
+    let mut history = crate::UndoHistory::default();
+    history.push(undo.unwrap());
+    history.undo().unwrap();
+    assert_eq!(fs::read(dst.join("a")).unwrap(), b"original");
+    assert!(!dst.join("dir").exists());
+    history.redo().unwrap();
+    assert_copied();
+}

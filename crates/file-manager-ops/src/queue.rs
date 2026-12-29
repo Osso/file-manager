@@ -17,6 +17,7 @@ mod copy;
 mod folder_guard;
 mod keep_both;
 mod moving;
+mod record;
 mod slot;
 mod target;
 
@@ -24,6 +25,7 @@ use target::{Placement, Target, restore_replaced_since};
 
 use copy::{copy_entry, transfer_dir_contents};
 use moving::move_entry;
+use record::{Completed, record_copy, undo_for_transfer};
 
 /// High-level transfer operation type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -524,12 +526,6 @@ pub fn check_transfer_destination(path: &Path) -> Result<(), String> {
     }
 }
 
-#[derive(Default)]
-struct Completed {
-    copies: Vec<CopiedItem>,
-    moves: Vec<(PathBuf, PathBuf)>,
-}
-
 /// An item that fails does not stop the others; the job then fails with every item's error.
 fn transfer_sources(
     state: &mut WorkerState,
@@ -591,31 +587,6 @@ fn transfer_to(
             "Archive jobs run outside the transfer worker.".to_string(),
         )),
     }
-}
-
-fn undo_for_transfer(state: &mut WorkerState, done: Completed) -> Option<UndoAction> {
-    let replaced = std::mem::take(&mut state.replaced);
-    let merged_folders = std::mem::take(&mut state.merged_folders);
-    if done.moves.is_empty()
-        && done.copies.is_empty()
-        && replaced.is_empty()
-        && merged_folders.is_empty()
-    {
-        return None;
-    }
-    Some(match state.kind {
-        TransferKind::Copy => UndoAction::Copy {
-            created: done.copies,
-            replaced,
-            trashed_copies: Vec::new(),
-        },
-        TransferKind::Move => UndoAction::Move {
-            pairs: done.moves,
-            replaced,
-            merged_folders,
-        },
-        TransferKind::Extract | TransferKind::Compress => return None,
-    })
 }
 
 /// Where `src` goes in `dest_dir`, or `None` when it is left out (gone, a type clash, skipped,

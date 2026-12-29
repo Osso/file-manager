@@ -197,33 +197,6 @@ fn place_copy(
     Ok(published)
 }
 
-/// Records `copy` for undo; `trashed` is what it replaced. Sources of one name from different
-/// folders can meet at one destination: a copy that replaced an earlier copy of this job takes
-/// over its record, and one inside a folder this job made goes with that folder. Undo then has
-/// nothing to restore for it, so what it replaced only stays in the Trash.
-fn record_copy(
-    state: &mut WorkerState,
-    items: &mut Vec<CopiedItem>,
-    copy: CopiedItem,
-    trashed: Option<&CopiedItem>,
-) {
-    let in_new_folder = items
-        .iter()
-        .any(|item| item.path != copy.path && copy.path.starts_with(&item.path));
-    let replaced_own = trashed.is_some_and(|old| {
-        items
-            .iter()
-            .any(|item| item.path == copy.path && item.same_file(old))
-    });
-    if trashed.is_some() && (in_new_folder || replaced_own) {
-        state.replaced.pop();
-    }
-    if !in_new_folder {
-        items.retain(|item| item.path != copy.path);
-        items.push(copy);
-    }
-}
-
 /// Removes the partial item at `part` after a failed copy or link; a missing one is fine.
 fn remove_part(part: &Path) {
     if let Err(err) = fs::remove_file(part)
