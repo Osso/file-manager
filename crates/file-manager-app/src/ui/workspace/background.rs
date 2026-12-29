@@ -227,7 +227,13 @@ impl Workspace {
             }
         }
         self.sync_preview_for_selection(cx);
+        let is_active = self.active_tab().is_some_and(|tab| tab.model.id == tab_id);
         if let Some((archive_path, message)) = archive_password_needed {
+            if !is_active {
+                // The prompt retries the active tab: this one loads again, and asks, when shown.
+                self.deferred_panes.insert(tab_id);
+                return cx.notify();
+            }
             let retry = ArchivePasswordRetry::BrowsePane;
             self.open_archive_password_prompt(archive_path, message, retry, window, cx);
         }

@@ -51,7 +51,7 @@ impl Workspace {
         };
         let job_ids = jobs_using_mount(&self.transfers, &mount_point);
         self.unmounts_running.insert(mount_point.clone());
-        self.unmount_pending = Some(PendingUnmount {
+        self.unmounts_pending.push(PendingUnmount {
             mount_point: mount_point.clone(),
             eject,
             job_ids: job_ids.clone(),
@@ -63,23 +63,22 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Runs the pending unmount once every job it cancelled has stopped (terminal, or
+    /// Runs each pending unmount once every job it cancelled has stopped (terminal, or
     /// dismissed from the drawer while it ran); called whenever a job ends.
     pub(super) fn proceed_with_unmount(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pending) = self.unmount_pending.clone() else {
-            return;
-        };
-        let still_running = pending.job_ids.iter().any(|job_id| {
-            self.transfers
-                .iter()
-                .find(|j| j.snapshot.job_id == *job_id)
-                .is_some_and(|j| !j.snapshot.status.is_terminal())
-        });
-        if still_running {
-            return;
+        let transfers = &self.transfers;
+        let ready: Vec<_> = self
+            .unmounts_pending
+            .extract_if(.., |pending| {
+                !transfers.iter().any(|job| {
+                    pending.job_ids.contains(&job.snapshot.job_id)
+                        && !job.snapshot.status.is_terminal()
+                })
+            })
+            .collect();
+        for unmount in ready {
+            self.unmount_volume_now(unmount.mount_point, unmount.eject, window, cx);
         }
-        self.unmount_pending = None;
-        self.unmount_volume_now(pending.mount_point, pending.eject, window, cx);
     }
 
     /// Unmounts or ejects `mount_point` now (see [`Workspace::unmount_volume_at`]).

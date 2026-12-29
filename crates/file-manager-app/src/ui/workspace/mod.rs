@@ -595,9 +595,9 @@ pub struct Workspace {
     /// Ending the application, or closing this window, waits for the running transfers to
     /// stop; `None` until the user confirms that at the quit question.
     quit_pending: Option<QuitScope>,
-    /// Unmounting or ejecting waits for the jobs it cancelled to stop; `None` until the
-    /// user confirms that at the unmount question.
-    unmount_pending: Option<PendingUnmount>,
+    /// Unmounts and ejects confirmed at the unmount question that wait for the jobs they
+    /// cancelled to stop.
+    unmounts_pending: Vec<PendingUnmount>,
     /// Mount points with an unmount or eject asked for and not yet finished: another request
     /// for one of them is ignored (it would fail once the first one unmounted it).
     unmounts_running: HashSet<PathBuf>,

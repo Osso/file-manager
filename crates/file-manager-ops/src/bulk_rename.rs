@@ -241,6 +241,8 @@ fn renamed_name(
     stem = apply_casing(&stem, spec.casing);
     if !is_dir && !ext_override.is_empty() {
         ext = ext_override.to_string();
+        // `notes.` becomes `notes.txt`.
+        stem.truncate(stem.strip_suffix('.').map_or(stem.len(), str::len));
     }
 
     if !is_dir && !ext.is_empty() {
@@ -303,6 +305,7 @@ fn split_name_ext(name: &str, is_dir: bool) -> (String, String) {
     }
     if let Some((stem, ext)) = name.rsplit_once('.')
         && !stem.is_empty()
+        && !ext.is_empty()
     {
         return (stem.to_string(), ext.to_string());
     }
@@ -573,6 +576,20 @@ mod tests {
                 ("B.txt", Some("Target already exists on disk"))
             ]
         );
+    }
+
+    #[test]
+    fn casing_keeps_a_dot_at_the_end_of_a_name() {
+        let renamed = |extension: &str| {
+            let spec = BulkRenameSpec {
+                casing: RenameCasing::Uppercase,
+                extension_override: extension.to_string(),
+                ..Default::default()
+            };
+            let rows = preview_bulk_rename(&[PathBuf::from("/nowhere/notes.")], &spec).unwrap();
+            rows[0].new_name.clone()
+        };
+        assert_eq!([renamed(""), renamed("txt")], ["NOTES.", "NOTES.txt"]);
     }
 
     /// A folder and an item inside it renamed together left the item under a temporary name.

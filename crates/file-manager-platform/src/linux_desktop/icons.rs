@@ -209,10 +209,19 @@ fn icon_names_for_extension(ext: &str) -> Vec<&'static str> {
 /// decodes), turned upright by its EXIF orientation as image viewers show it. As
 /// `ImageReader::decode`, an image larger than the default memory limit (512 MiB) is refused.
 pub fn decode_oriented_image(path: &Path) -> image::ImageResult<image::DynamicImage> {
+    decode_oriented(image::ImageReader::open(path)?)
+}
+
+/// [`decode_oriented_image`] for an image in memory.
+pub fn decode_oriented_bytes(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    decode_oriented(image::ImageReader::new(std::io::Cursor::new(bytes)))
+}
+
+fn decode_oriented(
+    reader: image::ImageReader<impl std::io::BufRead + std::io::Seek>,
+) -> image::ImageResult<image::DynamicImage> {
     use image::ImageDecoder as _;
-    let mut decoder = image::ImageReader::open(path)?
-        .with_guessed_format()?
-        .into_decoder()?;
+    let mut decoder = reader.with_guessed_format()?.into_decoder()?;
     image::Limits::default().reserve(decoder.total_bytes())?;
     let orientation = decoder.orientation()?;
     let mut img = image::DynamicImage::from_decoder(decoder)?;
@@ -478,8 +487,11 @@ mod tests {
         let path = dir.join("photo.png");
         write_rotated_jpeg_named_png(&path);
         let size = decode_image_file_to_bgra(&path, 64).map(|img| (img.width, img.height));
+        // As read from an archive.
+        let in_memory = decode_oriented_bytes(&std::fs::read(&path).unwrap()).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(size, Some((2, 4)));
+        assert_eq!((in_memory.width(), in_memory.height()), (2, 4));
     }
 
     /// An index.theme with Fixed 16/48, Scalable and Threshold dirs under `root/<theme>`.

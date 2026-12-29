@@ -60,7 +60,7 @@ impl Workspace {
             "Path copied".to_string()
         };
         cx.write_to_clipboard(ClipboardItem::new_string(joined));
-        super::transfers::clear_cut_marks(cx);
+        super::transfers::set_cut_items(Vec::new(), cx);
         self.show_toast(notice, ToastKind::Success, cx);
     }
 

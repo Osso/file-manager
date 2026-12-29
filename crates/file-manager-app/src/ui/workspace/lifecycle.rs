@@ -152,7 +152,7 @@ impl Workspace {
             disk_analyzer,
             deferred_panes: HashSet::new(),
             quit_pending: None,
-            unmount_pending: None,
+            unmounts_pending: Vec::new(),
             unmounts_running: HashSet::new(),
             bg_tx,
         };

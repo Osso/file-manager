@@ -403,6 +403,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Check access to the source folder before trashing an item. A denied rename in a read-only folder left an unlisted empty file in the Trash (permissions hunt #6).
 - [ ] A multi-item restore can still fail after some items are back in place (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [ ] Undo of one move of same-name items from two folders with Overwrite fails (bug hunt 2026-12-28 #5, move variant; reproduced). The last item stays at the destination, the others stay in the Trash. The fix must alternate moving back and restoring.
+- [ ] Second bug hunt (2026-12-29), left open because harm is small and a refresh, rescan or restart corrects it:
+  - A scan blocked on a stalled share keeps the shared walker threads, so a new scan waits (#14).
+  - Folder sizes seen through a symlinked ancestor stay old until F5 after a transfer by the real path (#28).
+  - A folder deleted through a linked parent keeps its pin (#35).
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
 - [x] Empty `in:` / `path:` filters ask for part of a path, not a folder name (palette hunt #5). See [Search](README.md#search).
 

@@ -132,6 +132,10 @@ impl Workspace {
         self.invalidate_system_icons(cx);
         self.invalidate_folder_summary();
         self.thumbnails.forget_misses();
+        if !self.quicklook_open {
+            // A linked image or a thumbnailer can change what an unchanged file shows.
+            self.preview_location = None;
+        }
         match loc {
             Some(Location::DiskAnalyzer) => self.rescan_disk_analyzer(cx),
             Some(Location::Trash) => self.refresh_trash_items(cx),

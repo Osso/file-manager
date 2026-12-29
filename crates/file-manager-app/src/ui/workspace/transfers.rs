@@ -4,13 +4,8 @@ use super::*;
 use file_manager_core::count_noun;
 
 mod cut_marks;
-pub(crate) use cut_marks::is_path_cut;
-use cut_marks::{clear_moved_marks, update_cut_marks};
-
-/// The clipboard holds no cut files any more.
-pub(super) fn clear_cut_marks(cx: &mut App) {
-    update_cut_marks(cx, HashSet::clear);
-}
+use cut_marks::{drop_moved_cut_items, note_cut_items_moved};
+pub(crate) use cut_marks::{is_path_cut, set_cut_items};
 
 impl Workspace {
     pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
@@ -21,12 +16,7 @@ impl Workspace {
         match set_clipboard_files(&paths, is_cut) {
             Ok(()) => {
                 let count = paths.len();
-                update_cut_marks(cx, |marks| {
-                    marks.clear();
-                    if is_cut {
-                        marks.extend(paths);
-                    }
-                });
+                set_cut_items(if is_cut { paths } else { Vec::new() }, cx);
                 let verb = if is_cut { "Cut" } else { "Copied" };
                 let msg = format!("{verb} {} to clipboard", count_noun(count, "item"));
                 self.show_toast(msg, ToastKind::Success, cx);
@@ -36,39 +26,44 @@ impl Workspace {
     }
 
     pub fn paste_clipboard_into(&mut self, dest_dir: PathBuf, cx: &mut Context<Self>) {
-        match get_clipboard_files() {
-            Ok(Some(clip)) => {
-                let kind = if clip.is_cut {
-                    TransferKind::Move
-                } else {
-                    TransferKind::Copy
-                };
-                let effective = clipboard_sources(kind, clip.paths, &dest_dir);
-                if effective.is_empty() {
-                    // Cut files pasted where they already are: nothing moves, and they stay cut.
-                    // Copied paths are only left out when they have no name: the root folder.
-                    let why = if clip.is_cut {
-                        "The cut items are already here."
-                    } else {
-                        "Nothing to paste: the clipboard names only the root folder."
-                    };
-                    self.show_toast(why, ToastKind::Info, cx);
-                    return;
-                }
-                if clip.is_cut {
-                    // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
-                    clear_cut_marks(cx);
-                    if let Err(err) = clear_clipboard() {
-                        self.show_toast(err, ToastKind::Error, cx);
-                    }
-                }
-                self.enqueue_transfer(kind, effective, dest_dir, cx);
-            }
+        let mut clip = match get_clipboard_files() {
+            Ok(Some(clip)) => clip,
             Ok(None) => {
-                self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
+                return self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
             }
-            Err(err) => self.show_toast(err, ToastKind::Error, cx),
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
+        if clip.is_cut {
+            drop_moved_cut_items(&mut clip.paths, cx);
+            if clip.paths.is_empty() {
+                let why = "The cut items were moved since. Cut them again.";
+                return self.show_toast(why, ToastKind::Info, cx);
+            }
         }
+        let kind = if clip.is_cut {
+            TransferKind::Move
+        } else {
+            TransferKind::Copy
+        };
+        let effective = clipboard_sources(kind, clip.paths, &dest_dir);
+        if effective.is_empty() {
+            // Cut files pasted where they already are: nothing moves, and they stay cut.
+            // Copied paths are only left out when they have no name: the root folder.
+            let why = if clip.is_cut {
+                "The cut items are already here."
+            } else {
+                "Nothing to paste: the clipboard names only the root folder."
+            };
+            return self.show_toast(why, ToastKind::Info, cx);
+        }
+        if clip.is_cut {
+            // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
+            set_cut_items(Vec::new(), cx);
+            if let Err(err) = clear_clipboard() {
+                self.show_toast(err, ToastKind::Error, cx);
+            }
+        }
+        self.enqueue_transfer(kind, effective, dest_dir, cx);
     }
 
     /// Drops `sources` into `dest_dir` as `kind` transfers: internal drags pass the kind
@@ -381,6 +376,9 @@ impl Workspace {
                 }
                 return self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx);
             }
+            UndoAction::CreateDir { path } if undo => {
+                return self.forget_pins_after_deletes([&path], cx);
+            }
             _ => return,
         };
         if undo {
@@ -601,10 +599,9 @@ impl Workspace {
             self.record_transfer_undo(undo, selection_at_start, &target_dir, cx);
         }
         if kind == TransferKind::Move {
-            update_cut_marks(cx, |marks| clear_moved_marks(marks, &job_sources));
+            note_cut_items_moved(&job_sources, cx);
         }
         self.publish_transfer_folders(folders, cx);
-        self.relist_drives();
         self.proceed_with_unmount(window, cx);
         self.toast_transfer_outcome(status, left_out, &permissions_note, cx);
         if auto_dismiss {

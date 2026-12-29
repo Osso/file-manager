@@ -292,7 +292,7 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
     };
     let decoded = match animated {
         Some(result) => Ok(result),
-        None => image::load_from_memory(bytes)
+        None => file_manager_platform::decode_oriented_bytes(bytes)
             .map(|image| render_static_image(image, RASTER_PREVIEW_MAX_DIM)),
     };
     let (image, orig_width, orig_height, frame_count) = match decoded {

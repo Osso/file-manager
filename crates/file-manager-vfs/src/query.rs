@@ -12,6 +12,8 @@
 use regex::{Regex, RegexBuilder};
 use std::path::Path;
 
+use crate::search::fold_case;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeOp {
     Greater,
@@ -143,7 +145,7 @@ impl ParsedQuery {
     /// location (say `/tmp/…` with `!tmp`) never excludes everything.
     pub fn matches_path(&self, path: &Path, root: &Path) -> bool {
         if !self.path_filters.is_empty() {
-            let full = path.to_string_lossy().to_lowercase();
+            let full = fold_case(&path.to_string_lossy());
             if !self.path_filters.iter().all(|term| full.contains(term)) {
                 return false;
             }
@@ -151,11 +153,8 @@ impl ParsedQuery {
         if self.exclude_terms.is_empty() && self.exclude_paths.is_empty() {
             return true;
         }
-        let below_root_lower = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_lowercase();
+        let below_root = path.strip_prefix(root).unwrap_or(path);
+        let below_root_lower = fold_case(&below_root.to_string_lossy());
         !self
             .exclude_terms
             .iter()
@@ -191,7 +190,7 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
         if token.quoted {
             // Quoted text is a name to find, never a filter: `"ext:rs"`, `"!draft"`.
             choose(&mut q.include_terms, &mut q.exclude_terms, token.negated)
-                .push(token.body.to_lowercase());
+                .push(fold_case(&token.body));
         } else {
             q.add_term(&token.body, token.negated)?;
         }
@@ -217,7 +216,7 @@ impl ParsedQuery {
     }
 
     fn add_term(&mut self, body: &str, negated: bool) -> Result<(), String> {
-        let lower = body.to_lowercase();
+        let lower = fold_case(body);
         if body.len() >= 3 && body.starts_with('/') && body.ends_with('/') {
             let re = parse_regex_literal(body)?;
             choose(&mut self.regexes, &mut self.exclude_regexes, negated).push(re);

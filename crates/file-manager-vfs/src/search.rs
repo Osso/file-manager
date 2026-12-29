@@ -114,11 +114,17 @@ impl SearchHit {
     }
 }
 
+/// `text` as search compares it. Lowercasing writes a sigma at a word's end as `ς`, elsewhere
+/// as `σ`; a search for one finds the other.
+pub(crate) fn fold_case(text: &str) -> String {
+    text.to_lowercase().replace('ς', "σ")
+}
+
 /// Lowercase ASCII names already contain their search key. Keep Unicode casing whole.
 fn lowercase_key(name: &str) -> Option<String> {
     name.bytes()
         .any(|b| !b.is_ascii() || b.is_ascii_uppercase())
-        .then(|| name.to_lowercase())
+        .then(|| fold_case(name))
 }
 
 /// Path breaks ties because the walker threads record matches in no set order.
@@ -456,6 +462,23 @@ mod tests {
         );
         assert_eq!(found.total_matches, 8);
         assert!(found.truncated);
+    }
+
+    #[test]
+    fn a_greek_word_is_found_whatever_the_form_of_its_sigma() {
+        let root = std::env::temp_dir().join(format!("fm-sigma-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["ΟΣ", "οσ", "ος", "other"] {
+            std::fs::write(root.join(name), b"x").unwrap();
+        }
+        let scope = SearchScope::Folder(root.clone());
+        let count = |query: &str| {
+            let found = execute_search(query, &scope, 9, &AtomicBool::new(false)).unwrap();
+            found.total_matches
+        };
+        let counts = ["σ", "ΟΣ", "ος", "!ς"].map(count);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(counts, [3, 3, 3, 1]);
     }
 
     #[test]

@@ -202,8 +202,13 @@ mod linux {
         let Some(uris) = read(URI_LIST)? else {
             return Ok(None);
         };
-        let kde_cut = read(KDE_CUT)?;
-        Ok(parse_uri_list(&uris, parse_kde_cut(kde_cut.as_deref())))
+        let is_cut = parse_kde_cut(read(KDE_CUT)?.as_deref());
+        // Each read takes the clipboard as it is then: the flag of a later cut would move the
+        // files of an earlier copy.
+        if is_cut && read(URI_LIST)?.as_ref() != Some(&uris) {
+            return Err("The clipboard changed during the paste. Paste again.".into());
+        }
+        Ok(parse_uri_list(&uris, is_cut))
     }
 
     fn read_mime(mime: &str, deadline: Instant) -> Result<Option<String>, String> {
@@ -452,6 +457,19 @@ mod linux {
                 ("text/plain;charset=utf-8", "/tmp/a"),
             ]);
             assert_eq!(files, None);
+        }
+
+        #[test]
+        fn a_cut_that_replaces_a_copy_during_the_read_moves_nothing() {
+            let mut uri_reads = ["file:///tmp/copied", "file:///tmp/cut"].into_iter();
+            let files = read_files(|mime| {
+                Ok(match mime {
+                    URI_LIST => uri_reads.next().map(str::to_owned),
+                    KDE_CUT => Some("1".to_owned()),
+                    _ => None,
+                })
+            });
+            assert!(files.unwrap_err().contains("changed during the paste"));
         }
 
         #[test]

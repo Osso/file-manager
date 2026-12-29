@@ -285,17 +285,16 @@ impl Workspace {
         dropped_on: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let dest_dir = match &dropped_on {
-            Some(dir) => {
-                if let Err(err) = file_manager_ops::queue::check_transfer_destination(dir) {
-                    return self.show_error_toast(err, cx);
-                }
-                dir.clone()
-            }
-            None => match extraction_folder(&archive_path) {
-                Some(dir) => dir,
-                None => return,
-            },
+        if let Some(dir) = &dropped_on
+            && let Err(err) = file_manager_ops::queue::check_transfer_destination(dir)
+        {
+            return self.show_error_toast(err, cx);
+        }
+        let Some(dest_dir) = dropped_on
+            .clone()
+            .or_else(|| extraction_folder(&archive_path))
+        else {
+            return;
         };
         let (job_id, cancel) = self.begin_extraction_job(&archive_path, &dest_dir, cx);
         let tx = self.bg_tx.clone();
@@ -309,21 +308,21 @@ impl Workspace {
                     &mut resolve,
                     &cancel,
                 );
-                match result {
-                    Err(err) if is_archive_password_error(&err) => {
-                        BgEvent::ExtractionNeedsPassword {
-                            job_id,
-                            message: strip_archive_password_prefix(&err).to_owned(),
-                            archive_path,
-                            inner_paths,
-                            dropped_on,
-                        }
-                    }
-                    result => BgEvent::ArchiveOpFinished {
+                if let Err(err) = &result
+                    && is_archive_password_error(err)
+                {
+                    // Only the prompt's retry needs the selection again.
+                    return BgEvent::ExtractionNeedsPassword {
                         job_id,
-                        result: result
-                            .map(|done| extraction_message(&done, &dest_dir_name(&dest_dir))),
-                    },
+                        message: strip_archive_password_prefix(err).to_owned(),
+                        archive_path,
+                        inner_paths,
+                        dropped_on,
+                    };
+                }
+                BgEvent::ArchiveOpFinished {
+                    job_id,
+                    result: result.map(|done| extraction_message(&done, &dest_dir_name(&dest_dir))),
                 }
             })
             .await

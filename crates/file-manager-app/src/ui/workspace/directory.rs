@@ -100,6 +100,7 @@ impl Workspace {
         folders.invalidate(&mut self.folder_size_cache);
         let sizes = self.settings.calculate_folder_sizes;
         self.reload_local_panes(|dir| folders.needs_reload(dir, sizes), cx);
+        self.relist_drives();
     }
 
     /// Reloads the panes showing `dir`, which changed: the sizes of it, its folders and its
