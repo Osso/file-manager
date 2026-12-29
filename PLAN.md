@@ -402,6 +402,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Restore identified files moved to the Trash by a failed overwrite redo or copy undo, including when a later destination cannot be trashed (ctxmenu hunt #6).
 - [x] Check access to the source folder before trashing an item. A denied rename in a read-only folder left an unlisted empty file in the Trash (permissions hunt #6).
 - [ ] A multi-item restore can still fail after some items are back in place (ctxmenu hunt #6; the drop-on-failure rule is approved)
+- [ ] Undo of one move of same-name items from two folders with Overwrite fails (bug hunt 2026-12-28 #5, move variant; reproduced). The last item stays at the destination, the others stay in the Trash. The fix must alternate moving back and restoring.
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
 - [x] Empty `in:` / `path:` filters ask for part of a path, not a folder name (palette hunt #5). See [Search](README.md#search).
 
