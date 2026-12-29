@@ -27,7 +27,7 @@ pub(super) enum BgEvent {
         message: String,
         archive_path: PathBuf,
         inner_paths: Vec<ArchivePath>,
-        dest_dir: PathBuf,
+        dropped_on: Option<PathBuf>,
     },
     Transfer(TransferEvent),
     ShellOpFinished {

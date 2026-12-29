@@ -47,7 +47,7 @@ fn one_of_two_names_that_differ_only_in_non_utf8_bytes_is_deleted_alone() {
     }
     let items = file_manager_platform::list_trash_items().unwrap();
     assert_eq!(items.len(), 2);
-    let first = items[0].id.clone();
+    let first = items[0].clone();
 
     assert_eq!(
         file_manager_platform::purge_trash_items(std::slice::from_ref(&first)),
@@ -55,7 +55,7 @@ fn one_of_two_names_that_differ_only_in_non_utf8_bytes_is_deleted_alone() {
     );
     let left = file_manager_platform::list_trash_items().unwrap();
     assert_eq!(left.len(), 1, "only the chosen item is deleted");
-    assert_ne!(left[0].id, first);
+    assert_ne!(left[0].id, first.id);
 
     let gone = file_manager_platform::purge_trash_items(&[first]).unwrap_err();
     assert!(gone.contains("no longer in the Trash"), "{gone}");

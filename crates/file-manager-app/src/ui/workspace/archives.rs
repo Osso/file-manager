@@ -153,7 +153,7 @@ impl Workspace {
         if let Some(archive_path) = archive_opt {
             // Empty for an archive file: entries of an archive are selected only inside it.
             let inner_paths = self.selected_archive_inner_paths(&archive_path);
-            self.extract_archive_beside(archive_path, inner_paths, cx);
+            self.extract_archive(archive_path, inner_paths, None, cx);
         } else {
             self.show_toast(
                 "Select a .zip, .7z, .tar, or .tar.gz archive to extract.",
@@ -161,21 +161,6 @@ impl Workspace {
                 cx,
             );
         }
-    }
-
-    /// Extracts `inner_paths` (all entries when empty) into a new folder next to the archive,
-    /// named after it; an existing folder of that name gets a ` (2)` suffix instead of being
-    /// written into.
-    pub fn extract_archive_beside(
-        &mut self,
-        archive_path: PathBuf,
-        inner_paths: Vec<ArchivePath>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(dest_dir) = extraction_folder(&archive_path) else {
-            return;
-        };
-        self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
     }
 
     /// Adds the extraction `archive_path` -> `dest_dir` to the drawer and returns its job id
@@ -275,31 +260,43 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Unlike Extract Here, a drop must not create a missing destination.
     pub(crate) fn extract_dropped_entries(
         &mut self,
         drag: &DraggedArchiveEntries,
         dest: &Path,
         cx: &mut Context<Self>,
     ) {
-        if let Err(err) = file_manager_ops::queue::check_transfer_destination(dest) {
-            return self.show_error_toast(err, cx);
-        }
-        self.extract_archive_entries_into(
+        self.extract_archive(
             drag.archive_path.clone(),
             drag.inner_paths().to_vec(),
-            dest.to_owned(),
+            Some(dest.to_owned()),
             cx,
         );
     }
 
-    pub fn extract_archive_entries_into(
+    /// Extracts `inner_paths` (all entries when empty) into `dropped_on`, which must exist, or
+    /// into a new folder next to the archive, named after it; an existing folder of that name
+    /// gets a ` (2)` suffix instead of being written into. A retry with a password comes here
+    /// again, because folders can come and go while the prompt is open.
+    pub fn extract_archive(
         &mut self,
         archive_path: PathBuf,
         inner_paths: Vec<ArchivePath>,
-        dest_dir: PathBuf,
+        dropped_on: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        let dest_dir = match &dropped_on {
+            Some(dir) => {
+                if let Err(err) = file_manager_ops::queue::check_transfer_destination(dir) {
+                    return self.show_error_toast(err, cx);
+                }
+                dir.clone()
+            }
+            None => match extraction_folder(&archive_path) {
+                Some(dir) => dir,
+                None => return,
+            },
+        };
         let (job_id, cancel) = self.begin_extraction_job(&archive_path, &dest_dir, cx);
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
@@ -312,7 +309,22 @@ impl Workspace {
                     &mut resolve,
                     &cancel,
                 );
-                extraction_event(job_id, result, archive_path, inner_paths, dest_dir)
+                match result {
+                    Err(err) if is_archive_password_error(&err) => {
+                        BgEvent::ExtractionNeedsPassword {
+                            job_id,
+                            message: strip_archive_password_prefix(&err).to_owned(),
+                            archive_path,
+                            inner_paths,
+                            dropped_on,
+                        }
+                    }
+                    result => BgEvent::ArchiveOpFinished {
+                        job_id,
+                        result: result
+                            .map(|done| extraction_message(&done, &dest_dir_name(&dest_dir))),
+                    },
+                }
             })
             .await
             .unwrap_or_else(|e| BgEvent::ArchiveOpFinished {
@@ -321,32 +333,6 @@ impl Workspace {
             });
             let _ = tx.unbounded_send(event);
         });
-    }
-}
-
-/// Only a password prompt needs the selection again. Move it back from the worker
-/// in that case instead of copying it before every extraction.
-fn extraction_event(
-    job_id: Uuid,
-    result: Result<ExtractSummary, String>,
-    archive_path: PathBuf,
-    inner_paths: Vec<ArchivePath>,
-    dest_dir: PathBuf,
-) -> BgEvent {
-    if let Err(err) = &result
-        && is_archive_password_error(err)
-    {
-        return BgEvent::ExtractionNeedsPassword {
-            job_id,
-            message: strip_archive_password_prefix(err).to_owned(),
-            archive_path,
-            inner_paths,
-            dest_dir,
-        };
-    }
-    BgEvent::ArchiveOpFinished {
-        job_id,
-        result: result.map(|summary| extraction_message(&summary, &dest_dir_name(&dest_dir))),
     }
 }
 

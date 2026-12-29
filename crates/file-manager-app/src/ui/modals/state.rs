@@ -134,7 +134,7 @@ pub enum ArchivePasswordRetry {
     BrowsePane,
     Extract {
         inner_paths: Vec<file_manager_core::ArchivePath>,
-        dest_dir: PathBuf,
+        dropped_on: Option<PathBuf>,
     },
     Preview,
 }

@@ -71,14 +71,14 @@ fn execute_item_action(
         ItemAction::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         ItemAction::CompressToZip => ws.compress_selected_to_zip(cx),
         ItemAction::ExtractArchiveHere(archive_path) => {
-            ws.extract_archive_beside(archive_path, Vec::new(), cx);
+            ws.extract_archive(archive_path, Vec::new(), None, cx);
         }
         ItemAction::ExtractArchiveSelection(archive_path, inner_path) => {
             let mut inner_paths = ws.selected_archive_inner_paths(&archive_path);
             if !inner_paths.iter().any(|p| p == &inner_path) {
                 inner_paths = vec![inner_path];
             }
-            ws.extract_archive_beside(archive_path, inner_paths, cx);
+            ws.extract_archive(archive_path, inner_paths, None, cx);
         }
         ItemAction::NewFolder(dir) => ws.open_new_folder_prompt(dir, window, cx),
         ItemAction::GroupIntoNewFolder(parent, sources) => {

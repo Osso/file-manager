@@ -1,5 +1,6 @@
 //! Deflate `.zip` compression of selected files and folders.
 
+use std::os::unix::fs::MetadataExt as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -46,7 +47,7 @@ fn compress_to_zip_inner(
     let part = partial_sibling(output_zip);
     let out_file = File::create_new(&part)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
-    let result = write_zip(zip::ZipWriter::new(out_file), sources, cancel).and_then(|summary| {
+    let result = write_zip(out_file, sources, cancel).and_then(|summary| {
         check_cancelled(cancel)?;
         // Another process may have claimed the announced name while we compressed.
         file_manager_core::rename_no_replace(&part, output_zip)
@@ -84,18 +85,34 @@ fn validate_sources(sources: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// What each item of one compression needs.
+struct ZipJob<'a> {
+    options: SimpleFileOptions,
+    cancel: Option<&'a Arc<AtomicBool>>,
+    /// `(device, inode)` of the unfinished ZIP: it can lie inside a compressed folder.
+    output: (u64, u64),
+}
+
 fn write_zip(
-    mut writer: zip::ZipWriter<File>,
+    out_file: File,
     sources: &[PathBuf],
     cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<ZipSummary, String> {
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let meta = out_file
+        .metadata()
+        .map_err(|e| format!("Failed reading the new ZIP: {e}"))?;
+    let job = ZipJob {
+        options: SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+        cancel,
+        output: (meta.dev(), meta.ino()),
+    };
+    let mut writer = zip::ZipWriter::new(out_file);
     let mut summary = ZipSummary::default();
     for src in sources {
         check_cancelled(cancel)?;
         let name = src.file_name().unwrap_or(src.as_os_str());
         match name.to_str() {
-            Some(name) => add_item_to_zip(&mut writer, src, name, options, &mut summary, cancel)?,
+            Some(name) => add_item_to_zip(&mut writer, src, name, &job, &mut summary)?,
             None => summary.not_utf8.push(src.display().to_string()),
         }
     }
@@ -120,12 +137,14 @@ fn add_item_to_zip<W: Write + io::Seek>(
     writer: &mut zip::ZipWriter<W>,
     path: &Path,
     key: &str,
-    options: SimpleFileOptions,
+    job: &ZipJob<'_>,
     summary: &mut ZipSummary,
-    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
+    if (meta.dev(), meta.ino()) == job.output {
+        return Ok(());
+    }
     if meta.file_type().is_symlink() {
         let target = std::fs::read_link(path)
             .map_err(|e| format!("Failed reading link \"{}\": {e}", path.display()))?;
@@ -135,13 +154,19 @@ fn add_item_to_zip<W: Write + io::Seek>(
             return Ok(());
         };
         writer
-            .add_symlink(key, target, entry_options(options, &meta))
+            .add_symlink(key, target, entry_options(job.options, &meta))
             .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
         summary.stored += 1;
     } else if meta.is_dir() {
-        add_dir_to_zip(writer, path, key, &meta, options, summary, cancel)?;
+        add_dir_to_zip(writer, path, key, &meta, job, summary)?;
     } else if meta.is_file() {
-        add_file_to_zip(writer, path, key, entry_options(options, &meta), cancel)?;
+        add_file_to_zip(
+            writer,
+            path,
+            key,
+            entry_options(job.options, &meta),
+            job.cancel,
+        )?;
         summary.stored += 1;
     } else {
         summary.special_left_out += 1;
@@ -154,18 +179,17 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     dir: &Path,
     prefix: &str,
     dir_meta: &std::fs::Metadata,
-    options: SimpleFileOptions,
+    job: &ZipJob<'_>,
     summary: &mut ZipSummary,
-    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     let dir_key = format!("{}/", prefix.trim_end_matches('/'));
     writer
-        .add_directory(dir_key, entry_options(options, dir_meta))
+        .add_directory(dir_key, entry_options(job.options, dir_meta))
         .map_err(|e| format!("Failed adding directory to ZIP: {e}"))?;
 
     let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
     for item in std::fs::read_dir(dir).map_err(unreadable)? {
-        check_cancelled(cancel)?;
+        check_cancelled(job.cancel)?;
         let item = item.map_err(unreadable)?;
         let Some(child_name) = item.file_name().to_str().map(str::to_owned) else {
             summary.not_utf8.push(item.path().display().to_string());
@@ -175,9 +199,8 @@ fn add_dir_to_zip<W: Write + io::Seek>(
             writer,
             &item.path(),
             &format!("{prefix}/{child_name}"),
-            options,
+            job,
             summary,
-            cancel,
         )?;
     }
     Ok(())

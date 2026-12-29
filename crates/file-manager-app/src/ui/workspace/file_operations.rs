@@ -292,9 +292,9 @@ impl Workspace {
             }
             ArchivePasswordRetry::Extract {
                 inner_paths,
-                dest_dir,
+                dropped_on,
             } => {
-                self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
+                self.extract_archive(archive_path, inner_paths, dropped_on, cx);
             }
             ArchivePasswordRetry::Preview => {
                 self.preview_location = None;
@@ -440,11 +440,10 @@ impl Workspace {
             .expect("failed to spawn a Trash thread");
     }
 
-    /// Restores trashed `items` (id, name).
-    pub fn restore_trash_entries(&self, items: Vec<(OsString, String)>) {
+    /// Restores trashed `items`.
+    pub fn restore_trash_entries(&self, items: Vec<TrashEntry>) {
         let done = trash_done_message("Restored", &items);
-        let ids: Vec<OsString> = items.into_iter().map(|(id, _)| id).collect();
-        self.spawn_trash_action("restore", move || restore_trash_items(&ids).map(|_| done));
+        self.spawn_trash_action("restore", move || restore_trash_items(&items).map(|_| done));
     }
 
     pub fn restore_all_trash_action(&self) {
@@ -454,14 +453,13 @@ impl Workspace {
         });
     }
 
-    /// Deletes trashed `items` (id, name) permanently.
-    pub fn purge_trash_entries(&self, items: Vec<(OsString, String)>) {
+    /// Deletes trashed `items` permanently.
+    pub fn purge_trash_entries(&self, items: Vec<TrashEntry>) {
         if items.is_empty() {
             return;
         }
         let done = trash_done_message("Permanently deleted", &items);
-        let ids: Vec<OsString> = items.into_iter().map(|(id, _)| id).collect();
-        self.spawn_trash_action("purge", move || purge_trash_items(&ids).map(|_| done));
+        self.spawn_trash_action("purge", move || purge_trash_items(&items).map(|_| done));
     }
 
     /// A click on Trash row `row`: selects it; Ctrl toggles it, Shift extends to it, as in the
@@ -484,14 +482,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The selected Trash items (id, name), in list order.
-    pub(super) fn selected_trash_entries(&self) -> Vec<(OsString, String)> {
+    /// The selected Trash items, in list order.
+    pub(super) fn selected_trash_entries(&self) -> Vec<TrashEntry> {
         let listed = self.listed_trash_items();
         self.trash_selection
             .selected
             .iter()
             .filter_map(|&row| listed.get(row))
-            .map(|item| (item.id.clone(), item.name.clone()))
+            .cloned()
             .collect()
     }
 
@@ -591,9 +589,9 @@ pub(super) fn delete_with_pins(
 }
 
 /// "Restored \"a.txt\"" for one item, "Restored 3 items" for more.
-fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
+fn trash_done_message(verb: &str, items: &[TrashEntry]) -> String {
     match items {
-        [(_, name)] => format!("{verb} \"{name}\""),
+        [item] => format!("{verb} \"{}\"", item.name),
         _ => format!(
             "{verb} {}",
             file_manager_core::count_noun(items.len(), "item")

@@ -31,12 +31,15 @@ fn run_isolated_trash(test: &str, root: &Path, scenario: impl FnOnce(&Path) -> b
 }
 
 /// The newest Trash info file for `path` in this test's private Trash.
-fn trash_info_path(path: &Path) -> Option<PathBuf> {
+fn trash_entry(path: &Path) -> Option<file_manager_platform::TrashEntry> {
     file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()
         .find(|item| item.original_path == path)
-        .map(|item| item.id.into())
+}
+
+fn trash_info_path(path: &Path) -> Option<PathBuf> {
+    trash_entry(path).map(|item| item.id.into())
 }
 
 fn trash_payload_path(path: &Path) -> Option<PathBuf> {
@@ -191,8 +194,8 @@ fn a_redo_that_cannot_finish_leaves_the_restored_files_in_place() {
             history.undo().unwrap();
             history.undo().unwrap();
             fs::remove_file(src.join("m.txt")).unwrap();
-            let copy = trash_info_path(&dst.join("c.txt")).unwrap();
-            file_manager_platform::purge_trash_items(&[copy.into_os_string()]).unwrap();
+            let copy = trash_entry(&dst.join("c.txt")).unwrap();
+            file_manager_platform::purge_trash_items(&[copy]).unwrap();
             let err = history.redo().unwrap_err();
             assert!(err.contains("m.txt"), "{err}");
             let err = history.redo().unwrap_err();
@@ -634,8 +637,8 @@ fn a_move_undo_that_cannot_restore_the_replaced_file_names_the_item() {
         &root,
         |root| {
             let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
-            let old = trash_info_path(&target).unwrap();
-            file_manager_platform::purge_trash_items(&[old.into_os_string()]).unwrap();
+            let old = trash_entry(&target).unwrap();
+            file_manager_platform::purge_trash_items(&[old]).unwrap();
             let err = history.undo().unwrap_err();
             assert!(err.contains("a.txt"), "{err}");
             assert!(

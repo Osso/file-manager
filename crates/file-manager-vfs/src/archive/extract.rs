@@ -207,10 +207,10 @@ struct Extraction<'a, 'r> {
     summary: ExtractSummary,
     /// The summary preserves entry order, but descendants report a blocking file only once.
     reported_clashes: HashSet<String>,
-    /// Stored member name → actual output, including Keep Both. A repeated TAR member
+    /// Stored member name → actual output, including Keep Both, and the file written there. A repeated TAR member
     /// updates its own copy. Distinct names like `a/b` and `a\b` can request the same
     /// output, but must never share a conflict decision.
-    written_here: HashMap<Vec<u8>, PathBuf>,
+    written_here: HashMap<Vec<u8>, (PathBuf, FileId)>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -275,7 +275,9 @@ impl Extraction<'_, '_> {
         };
         self.place_content(content, reader, &chosen, rel_out)?;
         self.summary.written += 1;
-        self.written_here.insert(entry.stored_name.clone(), chosen);
+        let id = file_id(&chosen)?;
+        self.written_here
+            .insert(entry.stored_name.clone(), (chosen, id));
         Ok(())
     }
 
@@ -341,7 +343,7 @@ impl Extraction<'_, '_> {
         entry: &ArchiveRawEntry,
         exists: bool,
     ) -> Result<Option<PathBuf>, String> {
-        if let Some(earlier) = self.written_here.get(&entry.stored_name) {
+        if let Some((earlier, _)) = self.written_here.get(&entry.stored_name) {
             return Ok(Some(earlier.clone()));
         }
         if !exists {
@@ -403,11 +405,13 @@ impl Extraction<'_, '_> {
 
     /// Where the earlier entry `original` (a tar hard link's target) was extracted. An original
     /// this extraction did not write (left out of the selection, skipped on a clash, or later
-    /// in the archive) is an error: linking to whatever is at its path would be another file.
+    /// in the archive), or that another member replaced, is an error: linking to whatever is at
+    /// its path would be another file.
     fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
         self.written_here
             .get(&tar_member_key(original.as_os_str().as_bytes()))
-            .cloned()
+            .filter(|(path, id)| file_id(path).as_ref() == Ok(id))
+            .map(|(path, _)| path.clone())
             .ok_or_else(|| {
                 format!(
                     "\"{}\" links to \"{}\", which was not extracted.",
@@ -450,6 +454,16 @@ impl Extraction<'_, '_> {
             None => Ok(()),
         }
     }
+}
+
+/// `(device, inode)`.
+type FileId = (u64, u64);
+
+fn file_id(path: &Path) -> Result<FileId, String> {
+    use std::os::unix::fs::MetadataExt;
+    path.symlink_metadata()
+        .map(|meta| (meta.dev(), meta.ino()))
+        .map_err(|err| format!("Cannot inspect {}: {err}", path.display()))
 }
 
 /// Rename replaces a link itself, not its referent. Protect both the entry used to
@@ -617,7 +631,12 @@ impl<'a> ArchiveSelection<'a> {
         }
         let key = (path, entry.stored_name.as_slice());
         let file = self.files.get(&key).map(|&position| (position, path));
-        let folder = self.first_selected_folder(path);
+        // A file with the name of a selected folder is another item.
+        let innermost = match entry.kind {
+            EntryKind::Dir => Some(path),
+            _ => path.parent(),
+        };
+        let folder = innermost.and_then(|dir| self.first_selected_folder(dir));
         let (_, selected) = file
             .into_iter()
             .chain(folder)
@@ -630,7 +649,7 @@ impl<'a> ArchiveSelection<'a> {
         if self.folders.is_empty() {
             return None;
         }
-        // Include the member itself and the archive root, but skip the entire
+        // Include `path` itself and the archive root, but skip the entire
         // suffix beyond the longest possible folder match.
         longest_folder_prefix(path, self.longest_folder)
             .ancestors()

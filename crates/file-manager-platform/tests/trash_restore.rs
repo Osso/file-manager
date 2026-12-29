@@ -68,15 +68,14 @@ fn restoring_twins_brings_back_the_newest_and_the_others_and_names_what_stayed()
         "o",
     );
     check_listing_permissions(&trash);
-    let ids: Vec<std::ffi::OsString> = file_manager_platform::list_trash_items()
+    let entries: Vec<_> = file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()
         .filter(|item| item.original_parent == orig)
-        .map(|item| item.id)
         .collect();
-    assert_eq!(ids.len(), 3);
+    assert_eq!(entries.len(), 3);
 
-    let err = file_manager_platform::restore_trash_items(&ids).unwrap_err();
+    let err = file_manager_platform::restore_trash_items(&entries).unwrap_err();
 
     assert!(
         err.starts_with("Restored 2 of 3 items. Not restored: \"notes.txt\""),

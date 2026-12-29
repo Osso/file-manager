@@ -301,3 +301,63 @@ fn skip_and_keep_both_leave_own_source_archive_intact() {
     assert_eq!(std::fs::read(&src).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// The link got the bytes of the member that replaced its original.
+#[test]
+fn a_hard_link_to_a_replaced_member_is_refused() {
+    let root = std::env::temp_dir().join(format!("fm_tar_replaced_{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "sub/note.txt", b"FIRST");
+    add_tar_member(&mut builder, r"sub\note.txt", b"SECOND");
+    add_tar_hard_link(&mut builder, "sub/hard.txt", "sub/note.txt");
+    let tar_path = root.join("clash.tar");
+    std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+    let out = root.join("out");
+    let mut overwrite = |clash: &ExtractClash<'_>| Ok(Some(clash.target.to_path_buf()));
+    let result = extract_archive_entries(&tar_path, &[], &out, &mut overwrite, &no_cancel());
+    let linked = out.join("sub/hard.txt").exists();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(result.unwrap_err().contains("links to"));
+    assert!(!linked);
+}
+
+/// The file took the folder's place, and the folder's files were left out.
+#[test]
+fn a_selected_folder_leaves_out_a_file_of_the_same_name() {
+    let root = std::env::temp_dir().join(format!("fm_tar_twins_{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "docs", b"a file");
+    add_tar_member(&mut builder, "docs/readme.txt", b"wanted");
+    let tar_path = root.join("twins.tar");
+    std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+    let out = root.join("out");
+    let docs = [ArchivePath::folder("docs")];
+    let summary =
+        extract_archive_entries(&tar_path, &docs, &out, &mut no_clash, &no_cancel()).unwrap();
+    let readme = std::fs::read(out.join("docs/readme.txt"));
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(readme.unwrap(), b"wanted");
+    assert_eq!(summary.type_clashes, Vec::<String>::new());
+}
+
+/// A search can select a folder and an item in it; the ZIP is then made inside the folder.
+#[test]
+fn a_zip_made_inside_a_compressed_folder_leaves_itself_out() {
+    let root = std::env::temp_dir().join(format!("fm_zip_self_{}", std::process::id()));
+    let inner = root.join("folder/inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("a.txt"), b"a").unwrap();
+    let zip_path = inner.join("out.zip");
+    let summary = compress_to_zip(&[root.join("folder")], &zip_path).unwrap();
+    let zip = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+    let mut names: Vec<_> = zip
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    names.sort();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(names, ["folder/", "folder/inner/", "folder/inner/a.txt"]);
+    assert_eq!(summary.stored, 1);
+}

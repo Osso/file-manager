@@ -46,7 +46,7 @@ impl Workspace {
                 message,
                 archive_path,
                 inner_paths,
-                dest_dir,
+                dropped_on,
             } => {
                 // The retry gets a new drawer row.
                 self.archive_job_cancels.remove(&job_id);
@@ -55,7 +55,7 @@ impl Workspace {
                 self.proceed_with_unmount(window, cx);
                 let retry = ArchivePasswordRetry::Extract {
                     inner_paths,
-                    dest_dir,
+                    dropped_on,
                 };
                 self.open_archive_password_prompt(archive_path, message, retry, window, cx);
             }
@@ -510,16 +510,17 @@ pub(super) fn reselect_trash_items(
     let Some(last) = new.len().checked_sub(1) else {
         return SelectionSet::default();
     };
-    let ids: HashSet<&std::ffi::OsString> = selection
+    let key = |item: &TrashEntry| (item.id.clone(), item.fingerprint);
+    let ids: HashSet<_> = selection
         .selected
         .iter()
         .filter_map(|&row| old.get(row))
-        .map(|item| &item.id)
+        .map(key)
         .collect();
     let cursor = selection.cursor.unwrap_or(0).min(last);
     let mut kept = SelectionSet {
         selected: (0..new.len())
-            .filter(|&row| ids.contains(&new[row].id))
+            .filter(|&row| ids.contains(&key(&new[row])))
             .collect(),
         anchor: Some(cursor),
         cursor: Some(cursor),

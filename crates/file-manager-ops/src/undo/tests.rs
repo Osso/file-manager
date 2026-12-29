@@ -127,14 +127,14 @@ fn add_later_version(root: &Path, path: &Path) -> PathBuf {
     data
 }
 
-fn only_entry_for(path: &Path) -> std::ffi::OsString {
+fn only_entry_for(path: &Path) -> file_manager_platform::TrashEntry {
     let items = file_manager_platform::list_trash_items().unwrap();
     let mut matches = items
         .into_iter()
         .filter(|entry| entry.original_path == path);
-    let id = matches.next().unwrap().id;
+    let entry = matches.next().unwrap();
     assert!(matches.next().is_none());
-    id
+    entry
 }
 
 #[test]
@@ -195,7 +195,11 @@ fn undo_skips_an_entry_that_reused_the_purged_id() {
     file_manager_platform::purge_trash_items(std::slice::from_ref(&original)).unwrap();
     std::fs::write(&a, b"replacement").unwrap();
     move_to_trash(std::slice::from_ref(&a)).unwrap();
-    assert_eq!(only_entry_for(&a), original);
+    assert_eq!(only_entry_for(&a).id, original.id);
+    // A Trash view that still shows the purged item must not delete its successor.
+    let stale =
+        file_manager_platform::purge_trash_items(std::slice::from_ref(&original)).unwrap_err();
+    assert!(stale.contains("no longer in the Trash"), "{stale}");
     let err = history.undo().unwrap_err();
     assert!(
         err.contains("No longer in the Trash:") && err.contains("a.txt"),
@@ -203,10 +207,10 @@ fn undo_skips_an_entry_that_reused_the_purged_id() {
     );
     assert!(!a.exists());
     assert_eq!(std::fs::read(b).unwrap(), b"survivor");
-    assert_eq!(only_entry_for(&a), original);
+    assert_eq!(only_entry_for(&a).id, original.id);
     let data = root
         .join("data/Trash/files")
-        .join(Path::new(&original).file_stem().unwrap());
+        .join(Path::new(&original.id).file_stem().unwrap());
     assert_eq!(std::fs::read(data).unwrap(), b"replacement");
 }
 

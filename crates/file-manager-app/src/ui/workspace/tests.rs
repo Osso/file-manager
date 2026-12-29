@@ -539,6 +539,7 @@ fn trashed(ids: &[&str]) -> Vec<TrashEntry> {
             original_parent: PathBuf::from("/home/u"),
             original_path: PathBuf::from("/home/u").join(id),
             deleted_secs: 0,
+            fingerprint: Default::default(),
         })
         .collect()
 }

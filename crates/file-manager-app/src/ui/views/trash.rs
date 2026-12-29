@@ -279,7 +279,7 @@ fn render_trash_row_buttons(
     item: &TrashEntry,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let restore = (item.id.clone(), item.name.clone());
+    let restore = item.clone();
     let purge = restore.clone();
     h_flex()
         .flex_shrink_0()

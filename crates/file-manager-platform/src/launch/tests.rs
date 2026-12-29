@@ -547,7 +547,8 @@ fn a_permanent_delete_leaves_a_folder_with_a_mount_inside() {
     assert!(err.contains("sub/mounted here\". Unmount it"), "{err}");
     assert!(!plain.exists() && project.join("own.txt").exists());
 
-    let purge = crate::purge_trash_items(&[info.clone().into()]).unwrap_err();
+    let listed = crate::list_trash_items().unwrap();
+    let purge = crate::purge_trash_items(&listed).unwrap_err();
     assert!(purge.contains("Unmount it first"), "{purge}");
     let empty = crate::empty_trash(|_| {}).unwrap_err();
     assert!(empty.contains("Unmount it first"), "{empty}");

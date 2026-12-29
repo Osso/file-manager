@@ -18,13 +18,15 @@ pub struct TrashEntry {
     pub original_path: PathBuf,
     /// Deletion timestamp (Unix seconds).
     pub deleted_secs: i64,
+    /// Which info file `id` named when it was listed: another item can get the same `id` later.
+    pub fingerprint: InfoFingerprint,
 }
 
 /// Identity of the `.trashinfo` file an item was recorded from: its inode and ctime
 /// as shown by `symlink_metadata`. A purged info file's name can be reused by a later
 /// delete of the same path, usually with a different inode or ctime.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct InfoFingerprint {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct InfoFingerprint {
     inode: u64,
     ctime_secs: i64,
     ctime_nanos: u32,
@@ -119,24 +121,27 @@ pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
         trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
     let mut out: Vec<TrashEntry> = items
         .into_iter()
-        .map(|item| {
+        .filter_map(|item| {
+            // No info file any more: restored or deleted since the listing.
+            let fingerprint = info_fingerprint(Path::new(&item.id)).ok()?;
             let original_path = item.original_path();
-            TrashEntry {
+            Some(TrashEntry {
+                fingerprint,
                 id: item.id.clone(),
                 name: item.name.to_string_lossy().into_owned(),
                 original_parent: item.original_parent,
                 original_path,
                 deleted_secs: item.time_deleted,
-            }
+            })
         })
         .collect();
     out.sort_by_key(|a| std::cmp::Reverse(a.deleted_secs));
     Ok(out)
 }
 
-/// Restores matching Trash entries by their `id` back to their original locations.
-pub fn restore_trash_items(ids: &[OsString]) -> Result<usize, String> {
-    restore_each(trash_items_with_ids(ids, "restore")?)
+/// Restores the listed Trash `entries` to their original locations.
+pub fn restore_trash_items(entries: &[TrashEntry]) -> Result<usize, String> {
+    restore_each(listed_trash_items(entries, "restore")?)
 }
 
 /// Restores `items` one at a time, newest first, so one item that cannot go back (its original
@@ -192,6 +197,8 @@ fn trash_data_path(info: &Path) -> Result<PathBuf, String> {
 fn restore_item(item: &trash::TrashItem, on_restored: &mut dyn FnMut(&Path)) -> Result<(), String> {
     let info = Path::new(&item.id);
     let data = trash_data_path(info)?;
+    // Before the move: with the data back and the info file left, the restore would look failed.
+    crate::launch::check_parent_access(info).map_err(|e| fs_error(info, e))?;
     let target = item.original_path();
     let is_dir = std::fs::symlink_metadata(&data)
         .map_err(|e| fs_error(&data, e))?
@@ -251,21 +258,26 @@ pub(crate) fn describe_trash_error(err: &trash::Error) -> String {
     }
 }
 
-/// The Trash items whose `id` is in `ids`; `verb` names the action in the errors. An id no
-/// longer in the Trash (restored or deleted since, maybe by another program) is an error, so
-/// the action is not reported as done.
-fn trash_items_with_ids(ids: &[OsString], verb: &str) -> Result<Vec<trash::TrashItem>, String> {
+/// The Trash items `entries` were listed from; `verb` names the action in the errors. One no
+/// longer in the Trash (restored or deleted since, maybe by another program, even when a later
+/// item has its `id`) is an error, so the action is not reported as done.
+fn listed_trash_items(entries: &[TrashEntry], verb: &str) -> Result<Vec<trash::TrashItem>, String> {
+    let current: std::collections::HashSet<&OsString> = entries
+        .iter()
+        .filter(|entry| info_fingerprint(Path::new(&entry.id)) == Ok(entry.fingerprint))
+        .map(|entry| &entry.id)
+        .collect();
     let items =
         trash::os_limited::list().map_err(|e| format!("Failed reading Trash for {verb}: {e}"))?;
     let found: Vec<trash::TrashItem> = items
         .into_iter()
-        .filter(|item| ids.contains(&item.id))
+        .filter(|item| current.contains(&item.id))
         .collect();
-    if found.len() < ids.len() {
+    if found.len() < entries.len() {
         return Err(format!(
             "Cannot {verb}: {} of {} no longer in the Trash.",
-            ids.len() - found.len(),
-            count_noun(ids.len(), "item")
+            entries.len() - found.len(),
+            count_noun(entries.len(), "item")
         ));
     }
     Ok(found)
@@ -327,10 +339,10 @@ pub fn restore_all_trash_items() -> Result<usize, String> {
     )
 }
 
-/// Permanently deletes matching Trash entries by their `id`; none when one of them holds a
+/// Permanently deletes the listed Trash `entries`; none when one of them holds a
 /// mount point.
-pub fn purge_trash_items(ids: &[OsString]) -> Result<usize, String> {
-    let matched = trash_items_with_ids(ids, "delete")?;
+pub fn purge_trash_items(entries: &[TrashEntry]) -> Result<usize, String> {
+    let matched = listed_trash_items(entries, "delete")?;
     let mounts = MountGuard::read()?;
     for item in &matched {
         mounts.check(&trash_data_path(Path::new(&item.id))?)?;
@@ -433,14 +445,18 @@ fn remove_trees_counted(
         Ok(mounts) => mounts,
         Err(err) => return vec![err],
     };
-    let total = pairs.iter().map(|(data, _)| count_entries(data)).sum();
-    let mut progress = EmptyTrashProgress { done: 0, total };
     let mut failures = Vec::new();
-    for (data, info) in pairs {
-        if let Err(err) = mounts.check(data) {
-            failures.push(err);
-            continue;
+    let mut unguarded = Vec::new();
+    // Checked before the count, which would read through the mounted drive.
+    for pair in pairs {
+        match mounts.check(&pair.0) {
+            Ok(()) => unguarded.push(pair),
+            Err(err) => failures.push(err),
         }
+    }
+    let total = unguarded.iter().map(|(data, _)| count_entries(data)).sum();
+    let mut progress = EmptyTrashProgress { done: 0, total };
+    for (data, info) in unguarded {
         let removed = remove_tree(data, &mut |_| {
             progress.done += 1;
             on_progress(progress);
@@ -689,6 +705,7 @@ mod tests {
         let entry = TrashEntry {
             original_path: item.original_path(),
             original_parent: item.original_parent,
+            fingerprint: InfoFingerprint::default(),
             id: item.id,
             name: "link".into(),
             deleted_secs: item.time_deleted,
