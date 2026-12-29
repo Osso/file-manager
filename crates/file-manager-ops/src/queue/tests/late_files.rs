@@ -40,7 +40,7 @@ impl Pending {
         let worker = std::thread::spawn(move || {
             let mut done = Completed::default();
             let result = transfer_to(&mut state, &source, target, &mut done);
-            let undo = undo_for_transfer(state.kind, done, std::mem::take(&mut state.replaced));
+            let undo = undo_for_transfer(&mut state, done);
             state.finish(result, undo);
         });
         while let Ok(Some(event)) = wait_event(&mut events) {

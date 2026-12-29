@@ -30,8 +30,17 @@ impl TransferFolders {
                     folders.add(parent);
                 }
             }
-            Some(UndoAction::Move { pairs, .. }) => {
-                for path in pairs.iter().flat_map(|(from, to)| [from, to]) {
+            Some(UndoAction::Move {
+                pairs,
+                merged_folders,
+                ..
+            }) => {
+                let removed = merged_folders.iter().map(|(folder, _)| folder);
+                for path in pairs
+                    .iter()
+                    .flat_map(|(from, to)| [from, to])
+                    .chain(removed)
+                {
                     if let Some(parent) = path.parent() {
                         folders.add(parent);
                     }

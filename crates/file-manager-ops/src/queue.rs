@@ -271,6 +271,8 @@ struct WorkerState {
     left_out: LeftOut,
     /// Destination files overwrites replaced (now in the Trash), for the undo entry.
     replaced: Vec<DeletedItem>,
+    /// Source folders a merge emptied and removed, with the folder each was merged into.
+    merged_folders: Vec<(PathBuf, PathBuf)>,
     /// Copies whose permission bits the drive refused, for the finished row's warning.
     permissions_not_kept: Vec<PathBuf>,
 }
@@ -303,6 +305,7 @@ impl WorkerState {
             folders: folder_guard::FolderGuard::default(),
             left_out: LeftOut::default(),
             replaced: Vec::new(),
+            merged_folders: Vec::new(),
             permissions_not_kept: Vec::new(),
         }
     }
@@ -468,13 +471,13 @@ fn run_transfer_worker(
     tx: UnboundedSender<TransferEvent>,
 ) {
     let sources = without_nested_sources(sources);
-    let (kind, dest_dir) = (queued.kind, queued.target_dir.clone());
+    let dest_dir = queued.target_dir.clone();
     let mut state = WorkerState::new(queued, &sources, control, tx);
     state.emit_progress(TransferStatus::Running, true);
     let mut done = Completed::default();
     let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
     // A cancelled or failed job can still undo the items it finished.
-    let undo_action = undo_for_transfer(kind, done, std::mem::take(&mut state.replaced));
+    let undo_action = undo_for_transfer(&mut state, done);
     state.finish(result, undo_action);
 }
 
@@ -590,15 +593,17 @@ fn transfer_to(
     }
 }
 
-fn undo_for_transfer(
-    kind: TransferKind,
-    done: Completed,
-    replaced: Vec<DeletedItem>,
-) -> Option<UndoAction> {
-    if done.moves.is_empty() && done.copies.is_empty() && replaced.is_empty() {
+fn undo_for_transfer(state: &mut WorkerState, done: Completed) -> Option<UndoAction> {
+    let replaced = std::mem::take(&mut state.replaced);
+    let merged_folders = std::mem::take(&mut state.merged_folders);
+    if done.moves.is_empty()
+        && done.copies.is_empty()
+        && replaced.is_empty()
+        && merged_folders.is_empty()
+    {
         return None;
     }
-    Some(match kind {
+    Some(match state.kind {
         TransferKind::Copy => UndoAction::Copy {
             created: done.copies,
             replaced,
@@ -607,6 +612,7 @@ fn undo_for_transfer(
         TransferKind::Move => UndoAction::Move {
             pairs: done.moves,
             replaced,
+            merged_folders,
         },
         TransferKind::Extract | TransferKind::Compress => return None,
     })

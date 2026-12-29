@@ -45,7 +45,18 @@ impl AppSettings {
                 new.join(rest)
             })
         };
-        let mut changed = false;
+        // A folder merged into one that is pinned itself: that pin and its key stay the only ones.
+        let staying: Vec<PathBuf> = self
+            .pinned_folders
+            .iter()
+            .filter(|pin| moved(pin).is_none())
+            .cloned()
+            .collect();
+        let joins_a_pin = |path: &Path| moved(path).is_some_and(|new| staying.contains(&new));
+        self.favorite_keys.retain(|_, path| !joins_a_pin(path));
+        let before = self.pinned_folders.len();
+        self.pinned_folders.retain(|path| !joins_a_pin(path));
+        let mut changed = self.pinned_folders.len() != before;
         for pinned in &mut self.pinned_folders {
             if let Some(path) = moved(pinned) {
                 *pinned = path;
@@ -625,6 +636,19 @@ mod tests {
             ("/d/b".into(), "/d/a".into()),
         ]));
         assert_eq!(s.pinned_folders, [PathBuf::from("/d/b")]);
+    }
+
+    #[test]
+    fn a_pinned_folder_merged_into_a_pinned_folder_leaves_one_pin() {
+        let mut s = AppSettings::default();
+        s.pin_folder(PathBuf::from("/old/Photos"));
+        s.pin_folder(PathBuf::from("/new/Photos"));
+        let keys = ["/old/Photos", "/new/Photos"].map(|p| s.favorite_key(Path::new(p)).unwrap());
+
+        assert!(s.rewrite_pinned_after_moves(&[("/old/Photos".into(), "/new/Photos".into())]));
+        assert_eq!(s.pinned_folders, [PathBuf::from("/new/Photos")]);
+        assert_eq!(s.favorite_for_key(keys[0]), None);
+        assert_eq!(s.favorite_for_key(keys[1]), Some(Path::new("/new/Photos")));
     }
 
     /// A pin moved to a name that is not UTF-8 is unpinned with its key; the others stay.

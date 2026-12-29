@@ -243,6 +243,7 @@ fn a_move_undo_across_drives_brings_links_back_as_links() {
             (here.join("dangling"), there.join("dangling")),
         ],
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
     let result = history.undo();
     let gone = !there.join("dir").exists() && there.join("dangling").symlink_metadata().is_err();
@@ -278,6 +279,7 @@ fn a_move_undo_that_fails_part_way_puts_back_what_it_moved() {
     history.push(UndoAction::Move {
         pairs,
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
     let result = history.undo();
     std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -406,6 +408,7 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     history.push(UndoAction::Move {
         pairs: pairs.clone(),
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
     // Undo with the moved items not where the move put them: nothing to move back.
     let err = history.undo().unwrap_err();
@@ -420,6 +423,7 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     history.push(UndoAction::Move {
         pairs,
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
 
     history.undo().unwrap();
@@ -538,6 +542,7 @@ fn undo_and_redo_rename_and_move_round_trip() {
     hist.push(UndoAction::Move {
         pairs: vec![(f2.clone(), moved.clone())],
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
     hist.undo().unwrap();
     assert!(f2.exists() && !moved.exists());
@@ -599,6 +604,7 @@ fn a_move_undo_across_drives_keeps_a_file_that_changes_during_the_copy() {
     history.push(UndoAction::Move {
         pairs: vec![(home.join("dir"), far.join("dir"))],
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     });
     let done = AtomicBool::new(false);
     let mut log = std::fs::File::options().append(true).open(&busy).unwrap();

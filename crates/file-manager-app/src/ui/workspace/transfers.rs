@@ -361,6 +361,12 @@ impl Workspace {
         );
         let mut pairs = match action {
             UndoAction::Rename { from, to } => vec![(from, to)],
+            // The folder a merge filled stays after Undo, and so does a pin on it.
+            UndoAction::Move {
+                pairs,
+                merged_folders,
+                ..
+            } if !undo => [pairs, merged_folders].concat(),
             UndoAction::BulkRename { pairs }
             | UndoAction::Move { pairs, .. }
             | UndoAction::GroupIntoFolder { pairs, .. } => pairs,
@@ -590,8 +596,13 @@ impl Workspace {
         target_dir: &Path,
         cx: &mut Context<Self>,
     ) {
-        if let UndoAction::Move { pairs, .. } = &undo {
-            self.follow_pins_after_moves(pairs, cx);
+        if let UndoAction::Move {
+            pairs,
+            merged_folders,
+            ..
+        } = &undo
+        {
+            self.follow_pins_after_moves(&[&pairs[..], merged_folders].concat(), cx);
         }
         if let Some((tab_id, before)) = selection_at_start {
             let made = locations_made_in(&undo, target_dir);

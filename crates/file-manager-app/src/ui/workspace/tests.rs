@@ -687,6 +687,7 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
     let moved = UndoAction::Move {
         pairs: vec![(PathBuf::from("/src/c"), dir.join(name))],
         replaced: Vec::new(),
+        merged_folders: Vec::new(),
     };
     let info = std::env::temp_dir().join(format!("fm-action-{}.trashinfo", std::process::id()));
     std::fs::write(&info, "[Trash Info]\nPath=/dst/d\n").unwrap();

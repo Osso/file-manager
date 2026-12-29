@@ -21,7 +21,7 @@ pub(super) fn move_entry(
         transfer_dir_contents(state, src, dest, |state, from, to| {
             move_entry(state, from, to, written)
         })?;
-        return remove_emptied_source(src);
+        return remove_emptied_source(state, src, dest);
     }
     match target.publish(state, src, src)? {
         Placement::Written(placed) => {
@@ -130,9 +130,18 @@ fn move_folder_across_devices(
 
 /// Removes a source folder whose items were all merged into the target; one that still holds
 /// skipped items stays.
-fn remove_emptied_source(src: &Path) -> Result<(), WorkerStop> {
+fn remove_emptied_source(
+    state: &mut WorkerState,
+    src: &Path,
+    dest: &Path,
+) -> Result<(), WorkerStop> {
     match fs::remove_dir(src) {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            state
+                .merged_folders
+                .push((src.to_path_buf(), dest.to_path_buf()));
+            Ok(())
+        }
         Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
         Err(e) => Err(WorkerStop::Failed(format!(
             "Moved the contents of \"{}\", but removing the folder failed: {e}",

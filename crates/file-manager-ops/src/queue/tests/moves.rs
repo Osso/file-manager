@@ -141,6 +141,7 @@ fn a_move_merge_leaves_skipped_files_in_the_source() {
             Some(UndoAction::Move {
                 pairs: vec![(src.join("folder/other.txt"), dst.join("folder/other.txt"))],
                 replaced: vec![],
+                merged_folders: Vec::new(),
             })
         ))
     );
@@ -410,4 +411,32 @@ fn cancelling_a_copy_mid_file_removes_its_part_file() {
         Vec::<String>::new(),
         "no target and no .part file remain"
     );
+}
+
+/// Moving a folder without files onto one of the same name removed it with nothing to undo.
+#[test]
+fn undo_of_a_merge_makes_empty_source_folders_again() {
+    let root = std::env::temp_dir().join(format!("file_manager_empty_{}", Uuid::new_v4()));
+    let (src, dst) = (root.join("src/Photos"), root.join("dst/Photos"));
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir_all(dst.join("sub")).unwrap();
+    fs::write(dst.join("old.txt"), b"old").unwrap();
+
+    let (snapshot, undo) = run_to_finish(TransferKind::Move, vec![src.clone()], root.join("dst"));
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert!(!src.exists());
+    let mut history = crate::undo::UndoHistory::default();
+    history.push(undo.expect("move undo"));
+    assert_eq!(history.undo().unwrap(), "Undid Move 2 folders");
+    assert!(src.join("sub").is_dir());
+    assert!(dst.join("sub").is_dir() && dst.join("old.txt").exists());
+    history.redo().unwrap();
+    assert!(!src.exists() && dst.join("sub").is_dir());
+
+    // A file someone put there since keeps the folder at Redo.
+    history.undo().unwrap();
+    fs::write(src.join("mine.txt"), b"mine").unwrap();
+    history.redo().unwrap();
+    assert_eq!(fs::read(src.join("mine.txt")).unwrap(), b"mine");
+    fs::remove_dir_all(&root).unwrap();
 }

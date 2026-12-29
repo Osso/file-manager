@@ -79,6 +79,9 @@ pub enum UndoAction {
         pairs: Vec<(PathBuf, PathBuf)>,
         /// Destination files the move overwrote, in the Trash; undo restores them.
         replaced: Vec<DeletedItem>,
+        /// Source folders removed once their items were merged into an existing folder, inner
+        /// ones first, with that folder. Undo makes them again and leaves the other in place.
+        merged_folders: Vec<(PathBuf, PathBuf)>,
     },
     GroupIntoFolder {
         folder: PathBuf,
@@ -136,6 +139,13 @@ impl UndoAction {
             Self::BulkRename { pairs } => {
                 format!("Bulk Rename {}", count_noun(pairs.len(), "item"))
             }
+            Self::Move {
+                pairs,
+                merged_folders,
+                ..
+            } if pairs.is_empty() && !merged_folders.is_empty() => {
+                format!("Move {}", count_noun(merged_folders.len(), "folder"))
+            }
             Self::Move { pairs, .. } => format!("Move {}", count_noun(pairs.len(), "item")),
             Self::GroupIntoFolder { folder, pairs } => {
                 format!(
@@ -167,10 +177,14 @@ impl UndoAction {
                     .collect();
                 rename_pairs_two_phase(&reversed)?;
             }
-            Self::Move { pairs, replaced } => undo_move_with_replaced(pairs, replaced)?,
+            Self::Move {
+                pairs,
+                replaced,
+                merged_folders,
+            } => undo_move_with_replaced(pairs, replaced, merged_folders)?,
             Self::GroupIntoFolder { folder, pairs } => {
                 move_pairs_back(pairs, "undo grouping")?;
-                remove_group_folder(folder);
+                remove_if_empty(folder, "undo grouping");
             }
             Self::Copy {
                 created, replaced, ..
@@ -198,8 +212,12 @@ impl UndoAction {
         let result = match self {
             Self::Rename { from, to } => rename_checked(from, to, "redo"),
             Self::BulkRename { pairs } => rename_pairs_two_phase(pairs),
-            Self::Move { pairs, replaced } => {
-                return entry_or_error(redo_move_with_replaced(pairs, replaced));
+            Self::Move {
+                pairs,
+                replaced,
+                merged_folders,
+            } => {
+                return entry_or_error(redo_move_with_replaced(pairs, replaced, merged_folders));
             }
             // `relocate` recreates the folder as the first item's parent, after the checks.
             Self::GroupIntoFolder { pairs, .. } => relocate_all(
@@ -278,15 +296,15 @@ fn rename_checked(src: &Path, dst: &Path, verb: &str) -> Result<(), String> {
     })
 }
 
-/// Removes the folder a grouping created, only if it is now empty (never delete newly added
-/// user files). The files are back, so a folder that cannot go is only logged.
-fn remove_group_folder(folder: &Path) {
+/// Removes a folder whose items `what` moved away, only if it is now empty (never delete newly
+/// added user files). The items are in place, so a folder that cannot go is only logged.
+fn remove_if_empty(folder: &Path, what: &str) {
     if folder.is_dir()
         && let Err(err) = std::fs::remove_dir(folder)
         && err.kind() != std::io::ErrorKind::DirectoryNotEmpty
     {
         eprintln!(
-            "file-manager: undo grouping: cannot remove {}: {err}",
+            "file-manager: {what}: cannot remove {}: {err}",
             folder.display()
         );
     }
@@ -308,8 +326,17 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
 fn undo_move_with_replaced(
     pairs: &[(PathBuf, PathBuf)],
     replaced: &[DeletedItem],
+    merged_folders: &[(PathBuf, PathBuf)],
 ) -> Result<(), String> {
     replaced::check_trash_entries(replaced)?;
+    for (folder, _) in merged_folders {
+        std::fs::create_dir_all(folder).map_err(|e| {
+            format!(
+                "Cannot undo move: creating \"{}\" failed: {e}",
+                folder.display()
+            )
+        })?;
+    }
     move_pairs_back(pairs, "undo move")?;
     restore_replaced(replaced)
 }
@@ -321,10 +348,13 @@ fn undo_move_with_replaced(
 fn redo_move_with_replaced(
     pairs: &[(PathBuf, PathBuf)],
     replaced: &[DeletedItem],
+    merged_folders: &[(PathBuf, PathBuf)],
 ) -> Result<UndoAction, String> {
-    if let Some((gone, _)) = pairs
-        .iter()
-        .find(|(from, _)| from.symlink_metadata().is_err())
+    let sources = pairs.iter().map(|(from, _)| from);
+    let merge_targets = merged_folders.iter().map(|(_, to)| to);
+    if let Some(gone) = sources
+        .chain(merge_targets)
+        .find(|path| path.symlink_metadata().is_err())
     {
         return Err(format!(
             "Cannot redo move: \"{}\" no longer exists.",
@@ -338,9 +368,13 @@ fn redo_move_with_replaced(
             "redo move",
         )
     })?;
+    for (folder, _) in merged_folders {
+        remove_if_empty(folder, "redo move");
+    }
     Ok(UndoAction::Move {
         pairs: pairs.to_vec(),
         replaced,
+        merged_folders: merged_folders.to_vec(),
     })
 }
 
