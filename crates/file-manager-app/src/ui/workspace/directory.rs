@@ -152,7 +152,7 @@ impl Workspace {
         for (tab_id, rebind) in reload {
             self.reload_pane_by_id(tab_id, cx);
             if rebind {
-                self.rebind_watcher(tab_id, cx);
+                self.rebind_watcher(tab_id);
             }
         }
     }
@@ -346,50 +346,78 @@ impl Workspace {
             return;
         }
         if *location == Location::Trash {
-            self.rebind_if_needed(tab_id, cx);
+            self.rebind_if_needed(tab_id);
             self.refresh_trash_items(cx);
         } else if self.step_pane(tab_id, leave_missing_folder, window, cx) {
             self.save_session(Some(window), cx);
         } else if !self.deferred_panes.contains(&tab_id) {
             // A tab not shown yet loads when it is.
-            self.rebind_if_needed(tab_id, cx);
+            self.rebind_if_needed(tab_id);
             self.reload_when_listed(tab_id, cx);
         }
     }
 
     /// Resume watching the folder itself after replacement or restored access.
-    fn rebind_if_needed(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
-        let needs_watch = self.tabs.iter().any(|tab| {
-            tab.model.id == tab_id
-                && tab
-                    .ui
-                    .watcher
-                    .as_ref()
-                    .is_some_and(|watcher| !watcher.watches_current_folder())
-        });
-        if needs_watch {
-            self.rebind_watcher(tab_id, cx);
+    fn rebind_if_needed(&mut self, tab_id: Uuid) {
+        let watcher = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.model.id == tab_id)
+            .and_then(|tab| tab.ui.watcher.take());
+        if watcher.is_some() {
+            self.start_watch(tab_id, watcher);
         }
     }
 
-    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
+    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid) {
+        self.start_watch(tab_id, None);
+    }
+
+    /// Watches the folder of pane `tab_id`, with `old` when that still works. On a worker: a
+    /// share that does not answer must not stop the window.
+    fn start_watch(&mut self, tab_id: Uuid, old: Option<DirectoryWatcher>) {
         let tx = self.bg_tx.clone();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let dir_opt = watched_dir(&tab.model.pane.location);
-        let ui = &mut tab.ui;
-        ui.watcher = None;
-        let Some(dir) = dir_opt else {
+        tab.ui.watcher = None;
+        tab.ui.watch_ticket += 1;
+        let ticket = tab.ui.watch_ticket;
+        let Some(dir) = watched_dir(&tab.model.pane.location) else {
             return;
         };
-        match DirectoryWatcher::start_listing(dir, move |ev| {
-            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::DirectoryChanged {
+        tokio_runtime().spawn_blocking(move || {
+            let changes = tx.clone();
+            let watcher = DirectoryWatcher::renew_listing(old, dir, move |ev| {
+                let _ = changes.unbounded_send(BgEvent::Listing(ListingEvent::DirectoryChanged {
+                    tab_id,
+                    directory: ev.directory,
+                }));
+            });
+            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::PaneWatched {
                 tab_id,
-                directory: ev.directory,
+                ticket,
+                watcher,
             }));
-        }) {
-            Ok(watcher) => ui.watcher = watcher,
+        });
+    }
+
+    pub(super) fn apply_pane_watch(
+        &mut self,
+        tab_id: Uuid,
+        ticket: u64,
+        watcher: Result<Option<DirectoryWatcher>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.model.id == tab_id && t.ui.watch_ticket == ticket)
+        else {
+            return;
+        };
+        match watcher {
+            Ok(watcher) => tab.ui.watcher = watcher,
             Err(err) => self.show_toast(
                 format!("Changes made outside will not show until F5: {err}"),
                 ToastKind::Error,

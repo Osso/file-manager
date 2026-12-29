@@ -60,10 +60,10 @@ fn execute_item_action(
 ) {
     match action {
         ItemAction::CreateSymlinkHere(target) => {
-            ws.create_link_beside(target, false, cx);
+            ws.create_link_beside(target, false);
         }
         ItemAction::CreateHardlinkHere(target) => {
-            ws.create_link_beside(target, true, cx);
+            ws.create_link_beside(target, true);
         }
         ItemAction::RenameEntry(path, current) => {
             ws.open_rename_prompt(path, current, window, cx);

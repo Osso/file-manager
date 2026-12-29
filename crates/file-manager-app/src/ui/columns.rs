@@ -175,7 +175,7 @@ fn load_column(request: Request, worker: ShellWorker, palette: Palette) -> Colum
 
 impl Workspace {
     // Synchronize the visible pane. The request keys make repeated renders inexpensive.
-    pub(super) fn sync_columns(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sync_columns(&mut self) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -190,49 +190,37 @@ impl Workspace {
             .filter_map(|(column, request)| {
                 let slot = state.slot_mut(column);
                 let (generation, request) = slot.request(load_generation, request)?;
-                // A reload keeps the content on show and its scroll position; a folder not
-                // watched yet, or no longer (it could not be read, or was made again), is
-                // watched.
-                let unwatched = slot
-                    .watcher
-                    .as_ref()
-                    .is_none_or(|watcher| !watcher.watches_current_folder());
+                let watcher = slot.watcher.take();
+                // A reload keeps the content on show and its scroll position.
                 let shown = slot.content.is_some();
                 if !shown {
                     state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
                 }
-                Some((column, generation, request, unwatched))
+                Some((column, generation, request, watcher))
             })
             .collect();
-        for (column, generation, request, unwatched) in jobs {
-            if unwatched && let Request::Directory { path, .. } = &request {
-                self.watch_column_folder(tab_id, column, path.clone(), cx);
-            }
-            self.spawn_column_load(tab_id, pane_id, column, generation, request);
+        for (column, generation, request, watcher) in jobs {
+            self.spawn_column_load(tab_id, pane_id, column, generation, request, watcher);
         }
     }
 
-    fn watch_column_folder(
+    pub(super) fn apply_column_watch(
         &mut self,
         tab_id: Uuid,
         column: ColumnSide,
-        path: PathBuf,
+        generation: u64,
+        watcher: Result<Option<DirectoryWatcher>, String>,
         cx: &mut Context<Self>,
     ) {
-        let tx = self.bg_tx.clone();
-        // A folder whose listing is denied is watched through its parent, so restored
-        // access is reported; None means there is nothing to watch.
-        let watcher = DirectoryWatcher::start_listing(path, move |_| {
-            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::ColumnFolderChanged {
-                tab_id,
-                column,
-            }));
-        });
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
             return;
         };
+        let slot = tab.ui.columns.slot_mut(column);
+        if slot.generation != generation {
+            return;
+        }
         match watcher {
-            Ok(watcher) => tab.ui.columns.slot_mut(column).watcher = watcher,
+            Ok(watcher) => slot.watcher = watcher,
             Err(err) => self.show_toast(
                 format!("Changes made outside will not show in this column until F5: {err}"),
                 ToastKind::Error,
@@ -241,12 +229,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn reload_column(
-        &mut self,
-        tab_id: Uuid,
-        column: ColumnSide,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn reload_column(&mut self, tab_id: Uuid, column: ColumnSide) {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
             return;
         };
@@ -255,18 +238,11 @@ impl Workspace {
         let Some((generation, request)) = slot.reload() else {
             return;
         };
-        // A watcher in the parent (access was denied) or on a replaced folder cannot
-        // report changes inside; rebind it before reloading, so later changes are seen.
-        let needs_rebind = slot
-            .watcher
-            .as_ref()
-            .is_some_and(|watcher| !watcher.watches_current_folder());
-        if needs_rebind && let Request::Directory { path, .. } = &request {
-            self.watch_column_folder(tab_id, column, path.clone(), cx);
-        }
-        self.spawn_column_load(tab_id, pane_id, column, generation, request);
+        let watcher = slot.watcher.take();
+        self.spawn_column_load(tab_id, pane_id, column, generation, request, watcher);
     }
 
+    /// Loads a column and, for a folder, watches it: with `watcher` when that still works.
     fn spawn_column_load(
         &self,
         tab_id: Uuid,
@@ -274,8 +250,26 @@ impl Workspace {
         column: ColumnSide,
         generation: u64,
         request: Request,
+        watcher: Option<DirectoryWatcher>,
     ) {
         let tx = self.bg_tx.clone();
+        if let Request::Directory { path, .. } = &request {
+            let (tx, path) = (tx.clone(), path.clone());
+            tokio_runtime().spawn_blocking(move || {
+                let changes = tx.clone();
+                let watcher = DirectoryWatcher::renew_listing(watcher, path, move |_| {
+                    let _ = changes.unbounded_send(BgEvent::Listing(
+                        ListingEvent::ColumnFolderChanged { tab_id, column },
+                    ));
+                });
+                let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::ColumnWatched {
+                    tab_id,
+                    column,
+                    generation,
+                    watcher,
+                }));
+            });
+        }
         let worker = self.shell_worker.clone();
         let palette = self.palette();
         tokio_runtime().spawn(async move {

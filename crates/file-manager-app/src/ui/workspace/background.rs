@@ -63,6 +63,11 @@ impl Workspace {
             BgEvent::ShellOpFinished { result, refresh } => {
                 self.finish_shell_op(result, refresh, cx)
             }
+            BgEvent::LinksCreated {
+                dir,
+                created,
+                result,
+            } => self.finish_created_links(&dir, created, result, cx),
             BgEvent::PermanentDeleteFinished { result, deleted } => {
                 self.forget_pins_after_deletes(&deleted, cx);
                 self.finish_shell_op(result.map(Some), true, cx);

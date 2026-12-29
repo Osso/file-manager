@@ -3,6 +3,7 @@
 use super::directory::leave_missing_folder;
 use super::navigation::subscribe_filter_input;
 use super::*;
+use file_manager_core::stand_in_for_missing;
 
 impl Workspace {
     fn create_pane_ui(
@@ -37,6 +38,8 @@ impl Workspace {
             address_candidates: Vec::new(),
             address_suggestion: None,
             watcher: None,
+            watch_ticket: 0,
+            missing_saved_location: None,
             _subs: vec![sub_addr, sub_filter],
         }
     }
@@ -76,22 +79,26 @@ impl Workspace {
         self.activate_tab(self.tabs.len() - 1);
         self.focus_after_tab_change(window, cx);
         self.reload_pane_by_id(tab_id, cx);
-        self.rebind_watcher(tab_id, cx);
+        self.rebind_watcher(tab_id);
         self.save_session(Some(window), cx);
         cx.notify();
     }
 
-    pub(super) fn restore_tabs_from_session(
+    pub(crate) fn restore_tabs_from_session(
         &mut self,
         session: SavedWindow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         for saved in session.tabs {
-            let mut model = TabModel::new(saved.location, saved.view_mode, saved.show_hidden);
+            let stand_in = stand_in_for_missing(&saved.location);
+            let missing = stand_in.is_some().then(|| saved.location.clone());
+            let shown = stand_in.unwrap_or(saved.location);
+            let mut model = TabModel::new(shown, saved.view_mode, saved.show_hidden);
             model.pane.sort = saved.sort;
             model.pane.group_by = saved.group_by;
-            let ui = self.create_pane_ui(model.id, &model.pane.location, window, cx);
+            let mut ui = self.create_pane_ui(model.id, &model.pane.location, window, cx);
+            ui.missing_saved_location = missing;
             self.tabs.push(TabUiState { model, ui });
         }
 
@@ -106,7 +113,7 @@ impl Workspace {
             }
             let active_tab_id = self.tabs[self.active_tab_index].model.id;
             self.reload_pane_by_id(active_tab_id, cx);
-            self.rebind_watcher(active_tab_id, cx);
+            self.rebind_watcher(active_tab_id);
         }
     }
 
@@ -120,7 +127,7 @@ impl Workspace {
         // Restored tabs have no watcher before their first activation.
         if !self.step_pane(tab_id, leave_missing_folder, window, cx) {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id, cx);
+            self.rebind_watcher(tab_id);
         }
     }
 

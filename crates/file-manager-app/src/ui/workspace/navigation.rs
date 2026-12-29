@@ -58,7 +58,7 @@ impl Workspace {
         show_pane_location(&mut tab.ui, display_path, changed, window, cx);
         if changed {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id, cx);
+            self.rebind_watcher(tab_id);
             self.save_session(Some(window), cx);
         }
         self.focus_handle.focus(window, cx);
@@ -119,7 +119,7 @@ impl Workspace {
         }
         if !self.deferred_panes.contains(&tab_id) {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id, cx);
+            self.rebind_watcher(tab_id);
         }
         true
     }
@@ -139,7 +139,7 @@ impl Workspace {
                 // A refresh is complete: sizes are counted again, and a folder deleted and
                 // made again (or missing when opened) gets its change watch back.
                 self.invalidate_folder_sizes_under(&dir);
-                self.rebind_watcher(tab_id, cx);
+                self.rebind_watcher(tab_id);
                 self.reload_pane_by_id(tab_id, cx);
             }
             _ => self.reload_pane_by_id(tab_id, cx),
@@ -394,6 +394,7 @@ fn show_pane_location(
     ui.address_input
         .update(cx, |s, cx| s.set_value(display, window, cx));
     if new_folder {
+        ui.missing_saved_location = None;
         ui.filter_open = false;
         ui.filter_input
             .update(cx, |s, cx| s.set_value("", window, cx));

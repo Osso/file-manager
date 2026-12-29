@@ -20,8 +20,19 @@ impl Workspace {
             } => {
                 self.apply_column_result(tab_id, pane_id, column, generation, content, cx);
             }
+            ListingEvent::PaneWatched {
+                tab_id,
+                ticket,
+                watcher,
+            } => self.apply_pane_watch(tab_id, ticket, watcher, cx),
+            ListingEvent::ColumnWatched {
+                tab_id,
+                column,
+                generation,
+                watcher,
+            } => self.apply_column_watch(tab_id, column, generation, watcher, cx),
             ListingEvent::ColumnFolderChanged { tab_id, column } => {
-                self.reload_column(tab_id, column, cx);
+                self.reload_column(tab_id, column);
             }
             ListingEvent::DirectoryLoaded {
                 tab_id,

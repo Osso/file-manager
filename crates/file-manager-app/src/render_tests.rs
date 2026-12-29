@@ -10,7 +10,8 @@ use crate::{
 };
 use file_manager_core::{
     AccentPreset, AppSettings, ConfigLoadResult, DriveKind, GroupBy, IconStyle, InterfaceSize,
-    KnownFolder, KnownFolderKind, ThemePreset, ViewMode, VolumeInfo,
+    KnownFolder, KnownFolderKind, Location, SavedPaneState, SavedWindow, ThemePreset, ViewMode,
+    VolumeInfo,
 };
 use file_manager_platform::{LaunchIntent, UnmountedVolume};
 use gpui_kit::{
@@ -548,4 +549,67 @@ fn revealing_a_hit_in_the_filtered_folder_selects_it() {
         })
     });
     assert_eq!(selected.as_deref(), Some("theme.rs"));
+}
+
+/// The folder watch starts on a worker: a change made outside still shows.
+#[test]
+fn a_file_made_outside_shows_in_the_open_folder() {
+    let root = std::env::temp_dir().join(format!("fm-watch-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut scene = Scene::open();
+    let shown = root.clone();
+    scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.navigate_pane(Location::local(shown), window, cx)
+        })
+    });
+    let start = Instant::now();
+    let mut made = 0;
+    let listed = loop {
+        scene.app.run_until_parked();
+        // Made again and again: the watch starts at a time the test does not see.
+        std::fs::write(root.join(format!("{made}.txt")), b"x").unwrap();
+        made += 1;
+        std::thread::sleep(Duration::from_millis(100));
+        let listed = scene.update(|ws, _, cx| {
+            let pane = &ws.read(cx).active_tab().unwrap().model.pane;
+            pane.location == Location::local(&root) && pane.entries.len() >= 5
+        });
+        if listed || start.elapsed() > Duration::from_secs(10) {
+            break listed;
+        }
+    };
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(listed);
+}
+
+/// A start without the drive replaced the saved folder by its parent for good.
+#[test]
+fn a_restored_tab_keeps_its_missing_folder_until_it_goes_elsewhere() {
+    let mut scene = Scene::open();
+    let parent = Location::local(&scene.directory);
+    let missing = Location::local(scene.directory.join("not-mounted/photos"));
+    let saved = SavedWindow {
+        active_tab_index: 0,
+        tabs: vec![SavedPaneState {
+            location: missing.clone(),
+            view_mode: ViewMode::Details,
+            sort: Default::default(),
+            show_hidden: false,
+            group_by: GroupBy::None,
+        }],
+        window: None,
+    };
+    let (shown, kept, after) = scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.tabs.clear();
+            ws.restore_tabs_from_session(saved, window, cx);
+            let shown = ws.active_tab().unwrap().model.pane.location.clone();
+            let kept = ws.saved_tabs()[0].location.clone();
+            ws.navigate_pane(Location::home(), window, cx);
+            (shown, kept, ws.saved_tabs()[0].location.clone())
+        })
+    });
+    assert_eq!((shown, kept), (parent, missing));
+    assert_eq!(after, Location::home());
 }

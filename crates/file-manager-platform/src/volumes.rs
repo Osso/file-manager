@@ -350,10 +350,12 @@ mod linux_mounts {
 }
 
 mod linux_impl {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::{BTreeSet, HashMap, HashSet};
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::time::Duration;
 
     use file_manager_core::VolumeInfo;
 
@@ -376,6 +378,34 @@ mod linux_impl {
         let total = (st.f_blocks as u64).saturating_mul(unit);
         let free = (st.f_bavail as u64).saturating_mul(unit);
         Some((total, free))
+    }
+
+    /// How long a network or FUSE file system may take to tell its size.
+    const MEASURE_TIMEOUT: Duration = Duration::from_secs(2);
+
+    /// Runs `measure` for `path` on its own thread and waits up to `timeout`. `(0, 0)` when it
+    /// does not answer: the call cannot be stopped, so `path` is not asked again until it ends.
+    pub(super) fn measure_or_give_up(
+        path: &Path,
+        timeout: Duration,
+        measure: impl FnOnce(&Path) -> Option<(u64, u64)> + Send + 'static,
+    ) -> Option<(u64, u64)> {
+        static STALLED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+        fn stalled() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+            STALLED.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        if !stalled().insert(path.to_path_buf()) {
+            return Some((0, 0));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = path.to_path_buf();
+        std::thread::spawn(move || {
+            let size = measure(&asked);
+            stalled().remove(&asked);
+            let _ = tx.send(size);
+        });
+        rx.recv_timeout(timeout).unwrap_or(Some((0, 0)))
     }
 
     fn disk_labels_by_device() -> HashMap<PathBuf, String> {
@@ -427,7 +457,7 @@ mod linux_impl {
     }
 
     /// The drive `device` mounted at `mount_point`; `None` when it cannot be measured (gone)
-    /// or holds nothing (a pseudo filesystem).
+    /// or holds nothing (a pseudo filesystem). A share that does not answer has size 0.
     fn mounted_volume(
         device: &str,
         root_path: PathBuf,
@@ -435,10 +465,13 @@ mod linux_impl {
         by_label: &HashMap<PathBuf, String>,
     ) -> Option<VolumeInfo> {
         let mount_point = root_path.to_string_lossy().into_owned();
-        let (total_bytes, free_bytes) = query_statvfs(&root_path)?;
-        if total_bytes == 0 {
-            return None;
-        }
+        let (total_bytes, free_bytes) = if device.starts_with("/dev/") {
+            query_statvfs(&root_path).filter(|(total, _)| *total > 0)
+        } else {
+            measure_or_give_up(&root_path, MEASURE_TIMEOUT, |path| {
+                query_statvfs(path).filter(|(total, _)| *total > 0)
+            })
+        }?;
         Some(VolumeInfo {
             can_unmount: device.starts_with("/dev/") && root_path != Path::new("/"),
             root_path,

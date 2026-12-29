@@ -34,6 +34,12 @@ pub(super) enum BgEvent {
         result: Result<Option<String>, String>,
         refresh: bool,
     },
+    /// The links made in `dir`, and the message to show.
+    LinksCreated {
+        dir: PathBuf,
+        created: Vec<PathBuf>,
+        result: Result<String, String>,
+    },
     /// A permanent delete ended; `deleted`: the paths that are gone, so their pins go too.
     PermanentDeleteFinished {
         result: Result<String, String>,
@@ -58,6 +64,19 @@ pub(super) enum ListingEvent {
         column: columns::ColumnSide,
         generation: u64,
         content: columns::ColumnContent,
+    },
+    /// The watch on a pane's folder is set up (`None`: nothing to watch).
+    PaneWatched {
+        tab_id: Uuid,
+        ticket: u64,
+        watcher: Result<Option<DirectoryWatcher>, String>,
+    },
+    /// The same for the folder a side column lists.
+    ColumnWatched {
+        tab_id: Uuid,
+        column: columns::ColumnSide,
+        generation: u64,
+        watcher: Result<Option<DirectoryWatcher>, String>,
     },
     /// The folder a side column lists changed on disk.
     ColumnFolderChanged {

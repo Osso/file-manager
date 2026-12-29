@@ -185,7 +185,12 @@ impl SavedWindow {
         self.window = self.window.filter(|g| g.is_valid());
         self.keep_first_tabs_and_the_active_one();
         for tab in &mut self.tabs {
-            sanitize_location(&mut tab.location);
+            if matches!(
+                tab.location,
+                Location::Search { .. } | Location::DiskAnalyzer
+            ) {
+                tab.location = Location::home();
+            }
         }
         self
     }
@@ -353,22 +358,24 @@ fn deepest_utf8_ancestor(path: &Path) -> &Path {
         .unwrap_or(Path::new("/"))
 }
 
-fn sanitize_location(loc: &mut Location) {
-    *loc = match loc {
-        Location::Trash => return,
-        Location::Local(path) if path.is_dir() => return,
-        Location::Local(path) => path
-            .ancestors()
-            .skip(1)
-            .find(|p| p.is_dir())
-            .map_or_else(Location::home, Location::local),
-        Location::Archive { archive_path, .. } if archive_path.is_file() => return,
-        Location::Archive { archive_path, .. } => archive_path
-            .parent()
-            .filter(|p| p.is_dir())
-            .map_or_else(Location::home, Location::local),
-        Location::Search { .. } | Location::DiskAnalyzer => Location::home(),
-    };
+/// The place to show instead of the saved `loc` when it is not there (its drive is not mounted,
+/// or it was deleted): the nearest folder above it.
+pub fn stand_in_for_missing(loc: &Location) -> Option<Location> {
+    match loc {
+        Location::Local(path) if !path.is_dir() => Some(
+            path.ancestors()
+                .skip(1)
+                .find(|p| p.is_dir())
+                .map_or_else(Location::home, Location::local),
+        ),
+        Location::Archive { archive_path, .. } if !archive_path.is_file() => Some(
+            archive_path
+                .parent()
+                .filter(|p| p.is_dir())
+                .map_or_else(Location::home, Location::local),
+        ),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -608,8 +615,15 @@ mod tests {
         let first = &parsed.windows[0];
         assert_eq!(first.active_tab_index, 1);
         assert_eq!(first.tabs[0].view_mode, ViewMode::Grid);
-        // A stale path falls back cleanly to its existing parent (`existing_dir`).
-        assert_eq!(first.tabs[0].location, Location::local(&existing_dir));
+        // A missing path stays saved, and its existing parent (`existing_dir`) shows.
+        assert_eq!(
+            stand_in_for_missing(&first.tabs[0].location),
+            Some(Location::local(&existing_dir))
+        );
+        assert_eq!(
+            stand_in_for_missing(&parsed.windows[1].tabs[0].location),
+            None
+        );
         // Ephemeral search tab sanitizes back to the home folder.
         assert_eq!(first.tabs[1].location, Location::home());
         assert!(first.window.unwrap().is_valid());

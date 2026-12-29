@@ -5,43 +5,20 @@ use file_manager_core::count_noun;
 use file_manager_ops::conflict::link_path_beside;
 
 impl Workspace {
-    pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
-        let Some(parent) = target.parent() else {
+    pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool) {
+        let Some(dir) = target.parent().map(Path::to_path_buf) else {
             return;
         };
-        let dest = link_path_beside(&target, hardlink);
-        match make_link(&target, &dest, hardlink) {
-            Ok(()) => {
-                let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
-                self.show_toast(
-                    format!(
-                        "Created {kind_label} \"{}\"",
-                        dest.file_name().unwrap_or_default().to_string_lossy()
-                    ),
-                    ToastKind::Info,
-                    cx,
-                );
-                self.finish_created_links(parent, vec![dest], cx);
+        self.make_links(dir, move || {
+            let dest = link_path_beside(&target, hardlink);
+            if let Err(err) = make_link(&target, &dest, hardlink) {
+                return (Vec::new(), Err(err));
             }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-            }
-        }
-    }
-
-    /// Makes the links created in `dir` undoable (Ctrl+Z moves them to the Trash) and selects
-    /// them when the active pane shows `dir`.
-    fn finish_created_links(&mut self, dir: &Path, created: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if created.is_empty() {
-            return;
-        }
-        if let Some(tab) = self.active_tab_mut()
-            && tab.model.pane.location.as_local_path() == Some(dir)
-        {
-            tab.model.pane.pending_selection = created.iter().map(Location::local).collect();
-        }
-        self.undo_history.push(UndoAction::CreateLinks { created });
-        self.refresh_pane(cx);
+            let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
+            let name = dest.file_name().unwrap_or_default().to_string_lossy();
+            let message = format!("Created {kind_label} \"{name}\"");
+            (vec![dest], Ok(message))
+        });
     }
 
     pub fn paste_clipboard_as_links(
@@ -61,23 +38,61 @@ impl Workspace {
                 return;
             }
         };
-        let total = clip.paths.len();
-        let (created, failures) = link_into(clip.paths, &dest_dir, hardlink);
-        let created_count = created.len();
-        let label = if hardlink { "hardlink" } else { "symlink" };
-        self.finish_created_links(&dest_dir, created, cx);
-        match failures.first() {
-            None => {
-                let msg = format!("Created {}", count_noun(created_count, label));
-                self.show_toast(msg, ToastKind::Info, cx);
-            }
-            Some(first) => {
-                let msg = format!(
-                    "Created {created_count} of {}. First error: {first}",
+        self.make_links(dest_dir.clone(), move || {
+            let total = clip.paths.len();
+            let (created, failures) = link_into(clip.paths, &dest_dir, hardlink);
+            let label = if hardlink { "hardlink" } else { "symlink" };
+            let message = match failures.first() {
+                None => Ok(format!("Created {}", count_noun(created.len(), label))),
+                Some(first) => Err(format!(
+                    "Created {} of {}. First error: {first}",
+                    created.len(),
                     count_noun(total, label)
-                );
-                self.show_toast(msg, ToastKind::Error, cx);
+                )),
+            };
+            (created, message)
+        });
+    }
+
+    /// Runs `make` on a worker: a share that does not answer must not stop the window. It
+    /// returns the links it made in `dir` and the message to show.
+    fn make_links(
+        &self,
+        dir: PathBuf,
+        make: impl FnOnce() -> (Vec<PathBuf>, Result<String, String>) + Send + 'static,
+    ) {
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn_blocking(move || {
+            let (created, result) = make();
+            let _ = tx.unbounded_send(BgEvent::LinksCreated {
+                dir,
+                created,
+                result,
+            });
+        });
+    }
+
+    /// Makes the links created in `dir` undoable (Ctrl+Z moves them to the Trash) and selects
+    /// them when the active pane shows `dir`.
+    pub(super) fn finish_created_links(
+        &mut self,
+        dir: &Path,
+        created: Vec<PathBuf>,
+        result: Result<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !created.is_empty() {
+            if let Some(tab) = self.active_tab_mut()
+                && tab.model.pane.location.as_local_path() == Some(dir)
+            {
+                tab.model.pane.pending_selection = created.iter().map(Location::local).collect();
             }
+            self.undo_history.push(UndoAction::CreateLinks { created });
+            self.refresh_panes_showing(dir, cx);
+        }
+        match result {
+            Ok(message) => self.show_toast(message, ToastKind::Info, cx),
+            Err(message) => self.show_toast(message, ToastKind::Error, cx),
         }
     }
 }

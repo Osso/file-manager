@@ -26,6 +26,7 @@ pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};
 pub use picker_filter::{FilterRule, PickerFilter, parse_filters, resolve_filters, stepped_filter};
 pub use session::{
     AppSession, DisplayArea, SavedPaneState, SavedWindow, WindowGeometry, resolve_window_restore,
+    stand_in_for_missing,
 };
 pub use settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,

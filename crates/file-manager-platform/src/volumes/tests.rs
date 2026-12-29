@@ -234,3 +234,28 @@ fn only_udev_events_of_block_devices_relist_the_drives() {
         b"libudev\0ACTION=add\0SUBSYSTEM=usb\0NAME=SUBSYSTEM=block\0"
     ));
 }
+
+/// A share whose server is gone held up the drive list, and the reload of other drives with it.
+#[test]
+fn a_share_that_does_not_answer_is_given_up_and_not_asked_twice() {
+    use linux_impl::measure_or_give_up;
+    use std::time::Duration;
+
+    let share = Path::new("/test/stalled-share");
+    let (answer, wait) = std::sync::mpsc::channel::<()>();
+    let short = Duration::from_millis(50);
+    let stalled = measure_or_give_up(share, short, move |_| {
+        let _ = wait.recv();
+        Some((10, 5))
+    });
+    assert_eq!(stalled, Some((0, 0)));
+    let again = measure_or_give_up(share, short, |_| panic!("asked again"));
+    assert_eq!(again, Some((0, 0)));
+
+    answer.send(()).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while measure_or_give_up(share, Duration::from_secs(5), |_| Some((10, 5))) != Some((10, 5)) {
+        assert!(std::time::Instant::now() < deadline, "never asked again");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

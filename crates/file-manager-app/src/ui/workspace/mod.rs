@@ -369,6 +369,11 @@ pub struct PaneUiState {
     /// Inline suggestion shown after the typed address (accepted with Right or End).
     pub address_suggestion: Option<String>,
     watcher: Option<DirectoryWatcher>,
+    /// Counts the watch requests: only the answer to the last one is kept.
+    watch_ticket: u64,
+    /// The saved folder this restored tab stands in for: it was not there at startup (its drive
+    /// was not mounted). It stays in the session until the tab goes to another place.
+    missing_saved_location: Option<Location>,
     _subs: Vec<Subscription>,
 }
 

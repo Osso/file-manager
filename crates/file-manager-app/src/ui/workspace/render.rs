@@ -58,7 +58,7 @@ impl Workspace {
         self.settle_focus(window, cx);
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
-        self.sync_columns(cx);
+        self.sync_columns();
     }
 
     /// `FileManagerWorkspace`, plus `QuickLook` while Quick Look is open with no modal over it.

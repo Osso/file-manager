@@ -554,20 +554,18 @@ fn changed_mounts(
     changed
 }
 
-/// After a mount change: lists the drives again and sends the mount points that came, went or changed
-/// since `points`, which it updates. `Err(None)` when the window is gone, `Err(Some(reason))`
+/// After a mount change: sends the mount points that came, went or changed since `points`, which
+/// it updates, then lists the drives again (a share that does not answer delays that). `Err(None)` when the window is gone, `Err(Some(reason))`
 /// when the mounts can no longer be read.
 fn relist_after_mount_change(
     tx: &UnboundedSender<BgEvent>,
     points: &mut HashMap<PathBuf, u64>,
 ) -> Result<(), Option<String>> {
-    if !send_volumes(tx) {
-        return Err(None);
-    }
     let previous = std::mem::replace(points, read_mount_ids().map_err(Some)?);
     let changed = changed_mounts(previous, points);
     tx.unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
-        .map_err(|_| None)
+        .map_err(|_| None)?;
+    if send_volumes(tx) { Ok(()) } else { Err(None) }
 }
 
 #[cfg(test)]

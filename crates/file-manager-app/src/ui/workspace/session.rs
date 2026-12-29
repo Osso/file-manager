@@ -100,17 +100,7 @@ impl Workspace {
         {
             return false;
         }
-        let tabs: Vec<SavedPaneState> = self
-            .tabs
-            .iter()
-            .map(|t| SavedPaneState {
-                location: t.model.pane.location.clone(),
-                view_mode: t.model.pane.view_mode,
-                sort: t.model.pane.sort,
-                show_hidden: t.model.pane.show_hidden,
-                group_by: t.model.pane.group_by,
-            })
-            .collect();
+        let tabs = self.saved_tabs();
         let saved = SavedWindow {
             active_tab_index: self.active_tab_index.min(tabs.len().saturating_sub(1)),
             tabs,
@@ -122,6 +112,24 @@ impl Workspace {
             None => open.push((self.window_id, saved)),
         }
         true
+    }
+
+    pub(crate) fn saved_tabs(&self) -> Vec<SavedPaneState> {
+        self.tabs
+            .iter()
+            .map(|t| SavedPaneState {
+                location: t
+                    .ui
+                    .missing_saved_location
+                    .as_ref()
+                    .unwrap_or(&t.model.pane.location)
+                    .clone(),
+                view_mode: t.model.pane.view_mode,
+                sort: t.model.pane.sort,
+                show_hidden: t.model.pane.show_hidden,
+                group_by: t.model.pane.group_by,
+            })
+            .collect()
     }
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {

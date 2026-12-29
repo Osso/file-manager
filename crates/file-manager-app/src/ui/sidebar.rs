@@ -367,11 +367,15 @@ fn drive_name_and_usage(ws: &Workspace, vol: &VolumeInfo, p: Palette) -> impl In
     let bar_hex = usage_bar_color(frac, p);
     let title: SharedString = vol.display_name().into();
     let unit = ws.settings.size_unit;
-    let space = format!(
-        "{} free of {}",
-        format_size(vol.free_bytes, unit),
-        format_size(vol.total_bytes, unit)
-    );
+    let space = if vol.total_bytes == 0 {
+        "Not responding".to_string()
+    } else {
+        format!(
+            "{} free of {}",
+            format_size(vol.free_bytes, unit),
+            format_size(vol.total_bytes, unit)
+        )
+    };
     v_flex()
         .flex_1()
         .min_w_0()

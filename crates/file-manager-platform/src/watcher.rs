@@ -40,6 +40,21 @@ impl DirectoryWatcher {
         Self::observe(directory, None, on_change)
     }
 
+    /// Keeps `old` while it still reports the changes in `directory`, else starts a new watch
+    /// ([`Self::start_listing`]). Reads the folder: a share that does not answer blocks here.
+    pub fn renew_listing(
+        old: Option<Self>,
+        directory: PathBuf,
+        on_change: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Option<Self>, String> {
+        match old {
+            Some(old) if old.directory == directory && old.watches_current_folder() => {
+                Ok(Some(old))
+            }
+            _ => Self::start_listing(directory, on_change),
+        }
+    }
+
     /// A listing already reports its read error. On permission denial, listen
     /// for changes to just this entry in its parent until a direct watch is possible.
     pub fn start_listing(
