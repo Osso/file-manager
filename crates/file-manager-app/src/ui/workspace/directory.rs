@@ -198,6 +198,7 @@ impl Workspace {
         let generation = pane.load_generation;
         let location = pane.location.clone();
         let sort = pane.sort;
+        let picker_filter = pane.entry_filter.clone();
 
         if matches!(location, Location::DiskAnalyzer | Location::Trash) {
             pane.clear_listing(None);
@@ -219,7 +220,8 @@ impl Workspace {
             let result = tokio::task::spawn_blocking(move || {
                 let (mut entries, note) = match &location {
                     Location::Search { query, scope } => {
-                        let outcome = execute_search(query, scope, 1_000, &cancel)?;
+                        let outcome =
+                            execute_search_listing(query, scope, 1_000, &cancel, picker_filter)?;
                         let note = search_listing_note(&outcome);
                         (outcome.entries, note)
                     }

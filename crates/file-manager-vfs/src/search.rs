@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use file_manager_core::{FileEntry, SearchScope, count_noun, format_count};
+use file_manager_core::{FileEntry, PickerEntryFilter, SearchScope, count_noun, format_count};
 use rayon::prelude::*;
 
 use crate::local::{entry_from_metadata, preview_metadata};
@@ -49,6 +49,18 @@ pub fn execute_search(
     limit: usize,
     cancel: &AtomicBool,
 ) -> Result<SearchOutcome, String> {
+    execute_search_listing(raw_query, scope, limit, cancel, None)
+}
+
+/// [`execute_search`] for a list that shows only the files `shown` accepts (a picker's type
+/// filter), so the files it leaves out take no place among the hits.
+pub fn execute_search_listing(
+    raw_query: &str,
+    scope: &SearchScope,
+    limit: usize,
+    cancel: &AtomicBool,
+    shown: Option<PickerEntryFilter>,
+) -> Result<SearchOutcome, String> {
     let query = parse_query(raw_query)?;
     if query.is_empty() {
         return Ok(SearchOutcome {
@@ -61,7 +73,7 @@ pub fn execute_search(
         });
     }
 
-    parallel_search(&query, scope, limit.clamp(1, 2_000), cancel)
+    parallel_search(&query, scope, limit.clamp(1, 2_000), cancel, shown)
 }
 
 fn parallel_search(
@@ -69,13 +81,17 @@ fn parallel_search(
     scope: &SearchScope,
     limit: usize,
     cancel: &AtomicBool,
+    shown: Option<PickerEntryFilter>,
 ) -> Result<SearchOutcome, String> {
     let started = Instant::now();
     let root = match scope {
         SearchScope::Folder(dir) => dir.as_path(),
         SearchScope::Global => Path::new("/"),
     };
-    let walker = Walker::new(root, query, cancel, limit);
+    let walker = Walker {
+        shown,
+        ..Walker::new(root, query, cancel, limit)
+    };
     if let Ok(meta) = std::fs::metadata(root) {
         walker.first_visit(&meta);
     }
@@ -133,6 +149,7 @@ struct Walker<'a> {
     root: &'a Path,
     query: &'a ParsedQuery,
     cancel: &'a AtomicBool,
+    shown: Option<PickerEntryFilter>,
     /// Matches kept for ranking; the walk stops at the first match past it.
     collect_cap: usize,
     matches: Mutex<Vec<SearchHit>>,
@@ -151,6 +168,7 @@ impl<'a> Walker<'a> {
             root,
             query,
             cancel,
+            shown: None,
             collect_cap: (limit * 2).min(4_000),
             matches: Mutex::new(Vec::with_capacity(limit.min(256))),
             total_found: AtomicUsize::new(0),
@@ -309,6 +327,9 @@ impl<'a> Walker<'a> {
         }
 
         if !query.matches_path(path, self.root) {
+            return;
+        }
+        if !is_dir && self.shown.as_ref().is_some_and(|f| !f.accepts(&name)) {
             return;
         }
 
@@ -477,6 +498,26 @@ mod tests {
             .map(|i| root.join(format!("d{i:02}")).display().to_string())
             .collect();
         assert_eq!(folders, expected);
+    }
+
+    /// In a picker for PDFs the other files took all places, and the PDF was not listed.
+    #[test]
+    fn files_a_picker_leaves_out_take_no_place_among_the_hits() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_type_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("find.bin")).unwrap();
+        for i in 0..30 {
+            std::fs::write(root.join(format!("find{i}.bin")), b"x").unwrap();
+        }
+        std::fs::write(root.join("find-the-target.pdf"), b"x").unwrap();
+        let only_pdf = PickerEntryFilter::new(|name| name.ends_with(".pdf"));
+        let scope = SearchScope::Folder(root.clone());
+        let found =
+            execute_search_listing("find", &scope, 5, &AtomicBool::new(false), Some(only_pdf));
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut names: Vec<_> = found.unwrap().entries.into_iter().map(|e| e.name).collect();
+        names.sort();
+        assert_eq!(names, ["find-the-target.pdf", "find.bin"]);
     }
 
     #[test]

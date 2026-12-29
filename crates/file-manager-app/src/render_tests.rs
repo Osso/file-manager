@@ -484,3 +484,68 @@ fn rows_are_named_for_accessibility_in_each_view() {
         });
     }
 }
+
+/// A page zoomed wider than the card was cut at both sides, with no way to reach them.
+#[test]
+fn a_zoomed_pdf_page_pans_to_both_edges() {
+    let mut scene = Scene::open();
+    let mut page = image::RgbaImage::from_pixel(600, 800, image::Rgba([255, 255, 255, 255]));
+    for y in 0..800 {
+        for x in 0..12 {
+            // BGRA, as the preview loader makes it.
+            page.put_pixel(x, y, image::Rgba([0, 0, 255, 255]));
+            page.put_pixel(599 - x, y, image::Rgba([255, 0, 0, 255]));
+        }
+    }
+    scene.update(|ws, _, cx| {
+        ws.update(cx, |ws, cx| {
+            let pane = &mut ws.active_tab_mut().unwrap().model.pane;
+            pane.selection.select_only(0);
+            ws.quicklook_open = true;
+            ws.preview_payload = crate::preview::PreviewPayload::Pdf {
+                image: Arc::new(gpui_kit::RenderImage::new([image::Frame::new(page)])),
+                page_index: 0,
+                page_count: 1,
+                page_width: 600,
+                page_height: 800,
+                loading_page: None,
+            };
+            ws.pdf_set_zoom(1.25, cx);
+        })
+    });
+    let has = |frame: &image::RgbaImage, wanted: fn(&image::Rgba<u8>) -> bool| {
+        let middle = frame.height() / 2;
+        (0..frame.width()).any(|x| wanted(frame.get_pixel(x, middle)))
+    };
+    let red = |p: &image::Rgba<u8>| p[0] > 200 && p[1] < 60 && p[2] < 60;
+    let blue = |p: &image::Rgba<u8>| p[2] > 200 && p[1] < 60 && p[0] < 60;
+    let left = scene.capture("pdf-left");
+    assert!(has(&left, red) && !has(&left, blue));
+    for _ in 0..5 {
+        scene.update(|_, window, cx| window.press("shift-right", cx));
+    }
+    let right = scene.capture("pdf-right");
+    assert!(has(&right, blue) && !has(&right, red));
+    for _ in 0..5 {
+        scene.update(|_, window, cx| window.press("shift-left", cx));
+    }
+    assert!(has(&scene.capture("pdf-left-again"), red));
+}
+
+/// The pane filter hid the hit, and the item selected before stayed selected.
+#[test]
+fn revealing_a_hit_in_the_filtered_folder_selects_it() {
+    let mut scene = Scene::open();
+    let hit = scene.directory.join("theme.rs");
+    let selected = scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            let pane = &mut ws.active_tab_mut().unwrap().model.pane;
+            pane.set_quick_filter("render_tests".into());
+            pane.selection.select_only(0);
+            ws.reveal_search_hit_in_pane(&hit, window, cx);
+            let pane = &ws.active_tab().unwrap().model.pane;
+            pane.primary_selected_entry().map(|e| e.name.clone())
+        })
+    });
+    assert_eq!(selected.as_deref(), Some("theme.rs"));
+}

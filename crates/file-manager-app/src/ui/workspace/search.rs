@@ -270,6 +270,14 @@ impl Workspace {
     ) {
         let (parent, name) = parent_selecting(path);
         self.close_global_search(window, cx);
+        // Another folder starts without a filter; in this one the filter could hide the hit.
+        let filtered_here = self.active_tab().is_some_and(|tab| {
+            let pane = &tab.model.pane;
+            pane.location == parent && !pane.quick_filter.is_empty()
+        });
+        if filtered_here {
+            self.clear_pane_filter(window, cx);
+        }
         self.navigate_pane_selecting(parent, name, window, cx);
     }
 

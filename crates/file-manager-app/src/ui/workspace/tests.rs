@@ -707,3 +707,21 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
     assert_eq!(locations_made_in(&moved, &dir), [target].into());
     assert!(locations_made_in(&trashed, &dir).is_empty());
 }
+
+/// Cut files pasted into their own folder through a link: nothing moves, so they stay cut.
+#[test]
+fn cut_files_are_already_in_their_folder_under_a_linked_path() {
+    let root = std::env::temp_dir().join(format!("fm-cut-alias-{}", Uuid::new_v4()));
+    let (real, alias, other) = (root.join("real"), root.join("alias"), root.join("other"));
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let cut = vec![real.join("a"), real.join("b")];
+    let to_alias = clipboard_sources(TransferKind::Move, cut.clone(), &alias);
+    let copy_to_alias = clipboard_sources(TransferKind::Copy, cut.clone(), &alias);
+    let to_other = clipboard_sources(TransferKind::Move, cut.clone(), &other);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(to_alias.is_empty());
+    assert_eq!(copy_to_alias, cut);
+    assert_eq!(to_other, cut);
+}

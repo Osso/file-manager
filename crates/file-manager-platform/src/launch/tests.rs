@@ -557,3 +557,22 @@ fn a_permanent_delete_leaves_a_folder_with_a_mount_inside() {
         "keep"
     );
 }
+
+/// A search lists a folder and an item in it: the item was reported as not deleted.
+#[test]
+fn a_selected_item_deleted_with_its_folder_is_no_failure() {
+    let root = std::env::temp_dir().join(format!("fm-delete-child-{}", std::process::id()));
+    let folder = root.join("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let child = folder.join("child");
+    std::fs::write(&child, b"x").unwrap();
+    let missing = root.join("missing");
+
+    let both = delete_permanently_batch(&[folder.clone(), child.clone()], |_| {});
+    let gone_before = delete_permanently_batch(std::slice::from_ref(&missing), |_| {});
+    let left = folder.exists();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(both, Ok(()));
+    assert!(gone_before.unwrap_err().starts_with("Deleted 0 of 1 item"));
+    assert!(!left);
+}

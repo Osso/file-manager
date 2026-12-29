@@ -60,6 +60,7 @@ impl Workspace {
             "Path copied".to_string()
         };
         cx.write_to_clipboard(ClipboardItem::new_string(joined));
+        super::transfers::clear_cut_marks(cx);
         self.show_toast(notice, ToastKind::Success, cx);
     }
 
@@ -274,7 +275,7 @@ impl Workspace {
     }
 
     pub fn open_with_for(&mut self, path: &Path) {
-        let ticket = *self.pending_open_with.get_or_insert_with(Uuid::new_v4);
+        let ticket = *self.pending_open_with.insert(Uuid::new_v4());
         let path_owned = path.to_path_buf();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {

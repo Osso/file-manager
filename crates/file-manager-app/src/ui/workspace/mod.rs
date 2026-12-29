@@ -95,7 +95,7 @@ use file_manager_vfs::archive::{
     is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::{FolderSize, resolve_folder_sizes};
-use file_manager_vfs::search::{SearchOutcome, execute_search};
+use file_manager_vfs::search::{SearchOutcome, execute_search, execute_search_listing};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::{

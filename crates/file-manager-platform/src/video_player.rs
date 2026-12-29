@@ -538,6 +538,8 @@ impl Playback {
                     *needs_seek_frame = true;
                 }
             }
+            // A volume change sends its mute state too: only a real change restarts the sound.
+            VideoCommand::SetMuted(m) if m == self.muted => {}
             VideoCommand::SetMuted(m) => {
                 self.muted = m;
                 self.restart_audio();
@@ -651,7 +653,12 @@ fn show_next_frame(
 ) -> Result<(), String> {
     if let Some(bgra) = pb.read_next_frame(frame_bytes) {
         push_frame(pb.snapshot(bgra));
-        pb.next_frame_due = Instant::now() + Duration::from_secs_f64(1.0 / PLAYBACK_FPS);
+        // The first frame starts the clock. After that a late frame does not move it, so the
+        // picture catches up with the sound.
+        if pb.stream_frames == 1 {
+            pb.next_frame_due = Instant::now();
+        }
+        pb.next_frame_due += Duration::from_secs_f64(1.0 / PLAYBACK_FPS);
         return Ok(());
     }
     pb.finish_stream()?;
@@ -706,7 +713,13 @@ fn run_video_loop(
     show_poster(&mut pb, &push_frame, on_notify);
 
     while !stopped.load(Ordering::Acquire) {
-        let timeout = Duration::from_millis(if pb.playing { 10 } else { 40 });
+        let timeout = if pb.playing {
+            pb.next_frame_due
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(10))
+        } else {
+            Duration::from_millis(40)
+        };
         let Some(needs_seek_frame) = receive_commands(&mut pb, &cmd_rx, timeout, on_notify)? else {
             break;
         };

@@ -126,7 +126,21 @@ impl Workspace {
             tab.model.pane.rebuild_filter();
             tab.reveal_cursor(ScrollStrategy::Nearest);
         }
+        self.repeat_filtered_searches(cx);
         cx.notify();
+    }
+
+    /// A search tab holds only the best hits the filter accepted: another filter has others.
+    fn repeat_filtered_searches(&mut self, cx: &mut Context<Self>) {
+        let searches: Vec<Uuid> = self
+            .tabs
+            .iter()
+            .filter(|tab| matches!(tab.model.pane.location, Location::Search { .. }))
+            .map(|tab| tab.model.id)
+            .collect();
+        for tab_id in searches {
+            self.reload_pane_by_id(tab_id, cx);
+        }
     }
 
     /// No active filter (none given): every pane lists everything again.
@@ -145,9 +159,7 @@ impl Workspace {
     pub(super) fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
         let filter = self.file_picker.as_ref()?.current_filter()?;
         let matcher = compile_picker_filter(filter);
-        Some(PickerEntryFilter::new(move |entry| {
-            matcher.matches(&entry.name)
-        }))
+        Some(PickerEntryFilter::new(move |name| matcher.matches(name)))
     }
 
     /// Why the picker cannot return `path`: it fails the active filter. Listings never show
@@ -418,11 +430,10 @@ mod tests {
             .collect()
     }
 
-    /// The matcher a pane test is built from, for `filter` in `db`. The closure never fails
-    /// a folder: core already shows folders, this mirrors the app's own test.
+    /// The matcher a pane test is built from, for `filter` in `db`.
     fn entry_filter(db: &'static MimeDb, filter: &PickerFilter) -> PickerEntryFilter {
         let matcher = Arc::new(FilterMatcher::new(db, filter));
-        PickerEntryFilter::new(move |entry| entry.is_dir() || matcher.matches(&entry.name))
+        PickerEntryFilter::new(move |name| matcher.matches(name))
     }
 
     /// The fixture database as a process-static, as the app's own `mime_db()` is.

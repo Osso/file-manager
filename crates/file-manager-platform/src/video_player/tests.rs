@@ -105,6 +105,46 @@ fn muting_or_zero_volume_stops_the_sound_at_once() {
     }
 }
 
+/// Each step of a volume drag sends its mute state too. The sound stopped at every step.
+#[test]
+fn a_volume_change_keeps_the_sound_until_the_drag_settles() {
+    let mut pb = playing_with_sound();
+    let pid = pb.audio.as_ref().unwrap().child.id();
+    for volume in [0.6, 0.5, 0.4] {
+        pb.apply(VideoCommand::SetVolume(volume), &mut false)
+            .unwrap();
+        pb.apply(VideoCommand::SetMuted(false), &mut false).unwrap();
+    }
+    assert_eq!(pb.audio.as_ref().unwrap().child.id(), pid);
+    assert!(pb.audio_restart_due.is_some());
+    pb.stop_audio();
+}
+
+/// The sound plays on by itself: a frame shown late must not move the times of the next ones.
+#[test]
+fn a_late_frame_does_not_delay_the_frames_after_it() {
+    let mut pb = playing_with_sound();
+    pb.stream = Some(
+        Command::new("cat")
+            .arg("/dev/zero")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let interval = Duration::from_secs_f64(1.0 / PLAYBACK_FPS);
+    let show = |pb: &mut Playback| show_next_frame(pb, 16, &|_| {}, &|_| {}).unwrap();
+    let before = Instant::now();
+    show(&mut pb);
+    let start = pb.next_frame_due - interval;
+    assert!(start >= before && start <= Instant::now());
+
+    std::thread::sleep(interval * 3);
+    show(&mut pb);
+    show(&mut pb);
+    assert_eq!(pb.next_frame_due, start + interval * 3);
+    pb.stop_stream();
+}
+
 #[test]
 fn a_looping_stream_that_decodes_nothing_stops_with_an_error() {
     let mut pb = playing_with_sound();

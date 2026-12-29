@@ -7,6 +7,11 @@ mod cut_marks;
 pub(crate) use cut_marks::is_path_cut;
 use cut_marks::{clear_moved_marks, update_cut_marks};
 
+/// The clipboard holds no cut files any more.
+pub(super) fn clear_cut_marks(cx: &mut App) {
+    update_cut_marks(cx, HashSet::clear);
+}
+
 impl Workspace {
     pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
         let paths = self.selected_local_paths_for(if is_cut { "Cut" } else { "Copy" }, cx);
@@ -52,7 +57,7 @@ impl Workspace {
                 }
                 if clip.is_cut {
                     // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
-                    update_cut_marks(cx, HashSet::clear);
+                    clear_cut_marks(cx);
                     if let Err(err) = clear_clipboard() {
                         self.show_toast(err, ToastKind::Error, cx);
                     }
@@ -440,7 +445,30 @@ pub(super) fn clipboard_sources(
     dest_dir: &Path,
 ) -> Vec<PathBuf> {
     sources.retain(|src| is_effective_source(kind, src, dest_dir, false));
+    if kind == TransferKind::Move {
+        retain_from_other_folders(&mut sources, dest_dir);
+    }
     sources
+}
+
+/// Drops the sources whose folder is `dest_dir` under another path (a link, a bind mount).
+/// A folder that cannot be read is left to the worker, which reports it.
+fn retain_from_other_folders(sources: &mut Vec<PathBuf>, dest_dir: &Path) {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let identity = |dir: &Path| dir.metadata().ok().map(|meta| (meta.dev(), meta.ino()));
+    let Some(dest) = identity(dest_dir) else {
+        return;
+    };
+    let mut same_folder: HashMap<PathBuf, bool> = HashMap::new();
+    sources.retain(|src| {
+        let Some(parent) = src.parent() else {
+            return true;
+        };
+        !*same_folder
+            .entry(parent.to_path_buf())
+            .or_insert_with(|| identity(parent) == Some(dest))
+    });
 }
 
 fn is_effective_source(

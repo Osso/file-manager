@@ -88,6 +88,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `/` | Edit the filter directly. Changes apply immediately. `Enter` in the field does nothing. The Open/Save picker always shows the field and uses `Ctrl+F` to edit it. |
 | `Space` | Toggle Quick Look. In Grid, if the selected tile shows a thumbnail or a system icon, Quick Look opens from that image and closes back to it. Each full transition takes 240 ms. Press `Space` during the transition to reverse it. Quick Look opens and closes without this transition if there is no such image or `reduce_motion = true` is set under `[appearance]` in `config.toml`. |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
+| `Shift+←` / `Shift+→` | QuickLook PDF zoomed wider than the card: move the page sideways |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
 | `Shift+↑` / `Shift+↓` / `Shift+Page Up` / `Shift+Page Down` | QuickLook text, code, Markdown or zoomed PDF: scroll a line / a screen |
 | `K` or `P` / `M` / `+` `-` / `Left` / `Right` | QuickLook video: play or pause / mute / volume up or down 5% / seek 5 s back / forward |

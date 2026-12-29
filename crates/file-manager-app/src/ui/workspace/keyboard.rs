@@ -43,6 +43,23 @@ impl Workspace {
         scrollable && self.quicklook_scroll.max_offset().y > px(0.)
     }
 
+    /// Shift+← / → pan a zoomed PDF page that is wider than the card. Whether it was one.
+    fn pan_quicklook(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let scroll = &self.quicklook_scroll;
+        let max = scroll.max_offset().x;
+        let zoomed_pdf = matches!(self.preview_payload, PreviewPayload::Pdf { .. })
+            && !crate::ui::quicklook::is_fit_zoom(self.pdf_zoom);
+        if !zoomed_pdf || max <= px(0.) {
+            return false;
+        }
+        let step = scroll.bounds().size.width * 0.2;
+        let offset = scroll.offset();
+        let x = offset.x + if key == "left" { step } else { -step };
+        scroll.set_offset(gpui_kit::point(x.clamp(-max, px(0.)), offset.y));
+        cx.notify();
+        true
+    }
+
     /// Shift+↑ / ↓ scroll the QuickLook preview by a line, Shift+PageUp / PageDown by 90% of
     /// its height.
     fn scroll_quicklook(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) {
@@ -302,6 +319,7 @@ impl Workspace {
                 self.scroll_quicklook(key, window, cx);
             }
             "up" | "down" => self.move_keyboard_cursor(if key == "up" { -1 } else { 1 }, false, cx),
+            "left" | "right" if shift && self.pan_quicklook(key, cx) => {}
             "pageup" | "pagedown" if self.pdf_has_pages() => {
                 self.pdf_step_page(if key == "pageup" { -1 } else { 1 }, cx);
             }

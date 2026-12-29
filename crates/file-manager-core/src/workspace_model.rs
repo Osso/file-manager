@@ -31,18 +31,19 @@ pub enum GridDisplayRow {
     Entries(Vec<usize>),
 }
 
-/// The picker's file-type test on an entry, installed by the app from the active filter and
+/// The picker's file-type test on a file name, installed by the app from the active filter and
 /// the platform MIME database (which `core` does not depend on).
 #[derive(Clone)]
-pub struct PickerEntryFilter(Arc<dyn Fn(&FileEntry) -> bool + Send + Sync>);
+pub struct PickerEntryFilter(Arc<dyn Fn(&str) -> bool + Send + Sync>);
 
 impl PickerEntryFilter {
-    pub fn new(shown: impl Fn(&FileEntry) -> bool + Send + Sync + 'static) -> Self {
+    pub fn new(shown: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
         Self(Arc::new(shown))
     }
 
-    pub fn accepts(&self, entry: &FileEntry) -> bool {
-        (self.0)(entry)
+    /// Whether a file called `name` is shown.
+    pub fn accepts(&self, name: &str) -> bool {
+        (self.0)(name)
     }
 }
 
@@ -504,7 +505,7 @@ impl PaneModel {
             return true;
         }
         match &self.entry_filter {
-            Some(filter) => filter.accepts(entry),
+            Some(filter) => filter.accepts(&entry.name),
             None => true,
         }
     }

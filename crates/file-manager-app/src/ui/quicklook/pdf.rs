@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollbarAxis};
 
 pub(super) fn render_pdf_preview_body(
     ws: &Workspace,
@@ -96,7 +97,7 @@ fn wheel_page_step(delta: ScrollDelta) -> Option<i32> {
     }
 }
 
-/// The page at a fixed, zoomed width in a scrollable stage.
+/// The page at a fixed, zoomed width in a stage that scrolls both ways.
 fn render_pdf_zoom_stage(
     ws: &Workspace,
     pdf: PdfViewData,
@@ -120,20 +121,31 @@ fn render_pdf_zoom_stage(
                 .h_full()
                 .object_fit(ObjectFit::Contain),
         );
-    crate::ui::scroll_pane(
-        v_flex()
-            .id("ql-pdf-stage-zoom")
-            .track_scroll(&ws.quicklook_scroll)
-            .overflow_y_scroll()
-            .p_4()
-            .items_center()
-            .bg(solid(p.bg_base))
-            .child(page),
-        &ws.quicklook_scroll,
-    )
-    .flex_1()
-    .min_h_0()
-    .w_full()
+    // As wide as the page: centring in the stage itself would put the left edge of a wide page
+    // out of reach.
+    let sheet = h_flex()
+        .flex_shrink_0()
+        .min_w_full()
+        .justify_center()
+        .p_4()
+        .child(page);
+    v_flex()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .child(
+            v_flex()
+                .id("ql-pdf-stage-zoom")
+                .debug_selector(|| "ql-pdf-stage-zoom".into())
+                .track_scroll(&ws.quicklook_scroll)
+                .overflow_scroll()
+                .size_full()
+                .items_start()
+                .bg(solid(p.bg_base))
+                .child(sheet),
+        )
+        .scrollbar(&ws.quicklook_scroll, ScrollbarAxis::Both)
 }
 
 /// Width and height of a page of `page_width`×`page_height` at `zoom` (a letter page's

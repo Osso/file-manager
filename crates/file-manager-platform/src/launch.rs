@@ -507,14 +507,23 @@ pub fn delete_permanently_batch(
 ) -> Result<(), String> {
     let mounts = crate::mount_guard::MountGuard::read()?;
     let mut failures = Vec::new();
-    let mut deleted = 0;
+    // A search result can list a folder and an item in it: the item may go with its folder.
+    let mut remaining: std::collections::HashSet<&Path> =
+        paths.iter().map(PathBuf::as_path).collect();
     for path in paths {
+        if !remaining.contains(path.as_path()) {
+            continue;
+        }
         if let Err(err) = mounts.check(path) {
             failures.push(err);
-        } else if delete_tree(path, &mut failures, &mut on_deleted) {
-            deleted += 1;
+            continue;
         }
+        delete_tree(path, &mut failures, &mut |gone| {
+            remaining.remove(gone);
+            on_deleted(gone);
+        });
     }
+    let deleted = paths.len() - remaining.len();
     if failures.is_empty() {
         return Ok(());
     }
