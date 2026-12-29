@@ -171,6 +171,15 @@ impl Target {
     }
 }
 
+/// Puts back the file one overwrite trashed (the entry past `prior`, if any) and forgets it.
+pub(super) fn restore_replaced_since(state: &mut WorkerState, prior: usize) -> Result<(), String> {
+    if let Some(item) = state.replaced.get(prior) {
+        file_manager_platform::restore_deleted_items(std::slice::from_ref(item))?;
+        state.replaced.pop();
+    }
+    Ok(())
+}
+
 /// Restore only this attempt's replacement before a cross-device copy or an error.
 fn failed_placement(
     state: &mut WorkerState,
@@ -183,17 +192,12 @@ fn failed_placement(
         state.kind.verb_present().to_lowercase(),
         path.display()
     );
-    if let Some(item) = state.replaced.get(prior) {
-        file_manager_platform::restore_deleted_items(std::slice::from_ref(item)).map_err(
-            |restore| {
-                WorkerStop::Failed(format!(
-                    "{failure}. Could not restore \"{}\" from Trash: {restore}",
-                    path.display()
-                ))
-            },
-        )?;
-        state.replaced.pop();
-    }
+    restore_replaced_since(state, prior).map_err(|restore| {
+        WorkerStop::Failed(format!(
+            "{failure}. Could not restore \"{}\" from Trash: {restore}",
+            path.display()
+        ))
+    })?;
     match error.kind() {
         ErrorKind::CrossesDevices => Ok(Placement::CrossDevice),
         _ => Err(WorkerStop::Failed(failure)),

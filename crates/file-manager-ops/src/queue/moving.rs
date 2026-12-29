@@ -42,23 +42,46 @@ pub(super) fn move_entry(
 }
 
 /// Moves non-folder `src` to `dest` on another filesystem: a copy, then the source is deleted.
-/// A socket, FIFO or device is left out by the copy and stays, so it is not recorded.
+/// A socket, FIFO or device is left out by the copy and stays, so it is not recorded. When the
+/// source changed during the copy or cannot be deleted, it stays and the copy is taken back.
 fn move_file_across_devices(
     state: &mut WorkerState,
     src: &Path,
     mut target: Target,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    if copy_entry(state, src, &mut target, None)? {
-        fs::remove_file(src).map_err(|e| {
-            WorkerStop::Failed(format!(
-                "Copied \"{}\" to the destination, but removing the original failed: {e}",
-                src.display()
-            ))
-        })?;
-        written.push((src.to_path_buf(), target.path));
+    let stamp = SourceStamp::read(src).map_err(WorkerStop::Failed)?;
+    let prior = state.replaced.len();
+    let mut copies = Vec::new();
+    copy_entry(state, src, &mut target, Some(&mut copies))?;
+    let Some(copy) = copies.pop() else {
+        return Ok(());
+    };
+    let removed = stamp.check_unchanged().and_then(|()| {
+        fs::remove_file(src)
+            .map_err(|e| format!("Removing the original \"{}\" failed: {e}", src.display()))
+    });
+    if let Err(failure) = removed {
+        return Err(WorkerStop::Failed(
+            match take_back_copy(state, &copy, prior) {
+                Ok(()) => failure,
+                Err(err) => format!("{failure}. {err}"),
+            },
+        ));
     }
+    written.push((src.to_path_buf(), copy.path));
     Ok(())
+}
+
+/// Removes the published `copy` of a source that stays, then restores the file it replaced:
+/// the entry past `prior` in `state.replaced`. An item another program put there is left.
+fn take_back_copy(state: &mut WorkerState, copy: &CopiedItem, prior: usize) -> Result<(), String> {
+    if copy.check_present()? {
+        fs::remove_file(&copy.path)
+            .map_err(|e| format!("Cannot remove the copy \"{}\": {e}", copy.path.display()))?;
+    }
+    restore_replaced_since(state, prior)
+        .map_err(|e| format!("Cannot restore \"{}\": {e}", copy.path.display()))
 }
 
 /// Moves folder `src` to the new path `dest` on another filesystem: creates `dest` and moves

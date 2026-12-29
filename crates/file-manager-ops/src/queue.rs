@@ -10,6 +10,7 @@ use futures_channel::oneshot;
 use uuid::Uuid;
 
 use crate::conflict::{ConflictDecision, ConflictPrompt, ConflictResolution};
+use crate::source_stamp::SourceStamp;
 use crate::undo::{CopiedItem, DeletedItem, UndoAction};
 
 mod copy;
@@ -19,7 +20,7 @@ mod moving;
 mod slot;
 mod target;
 
-use target::{Placement, Target};
+use target::{Placement, Target, restore_replaced_since};
 
 use copy::{copy_entry, transfer_dir_contents};
 use moving::move_entry;

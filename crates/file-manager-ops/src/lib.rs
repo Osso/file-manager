@@ -3,6 +3,7 @@
 pub mod bulk_rename;
 pub mod conflict;
 pub mod queue;
+mod source_stamp;
 pub mod undo;
 
 pub use bulk_rename::{

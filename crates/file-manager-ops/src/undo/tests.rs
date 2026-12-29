@@ -584,3 +584,43 @@ fn undo_and_redo_group_into_folder_round_trip() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A file someone writes to during the copy back must not be deleted with that writing.
+#[test]
+fn a_move_undo_across_drives_keeps_a_file_that_changes_during_the_copy() {
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let home = scratch_dir("xdev-busy");
+    let far = Path::new("/dev/shm").join(format!("fm-undo-busy-{}", std::process::id()));
+    std::fs::create_dir_all(far.join("dir")).unwrap();
+    let busy = far.join("dir/log");
+    std::fs::write(&busy, vec![b'x'; 64 << 20]).unwrap();
+    let mut history = UndoHistory::default();
+    history.push(UndoAction::Move {
+        pairs: vec![(home.join("dir"), far.join("dir"))],
+        replaced: Vec::new(),
+    });
+    let done = AtomicBool::new(false);
+    let mut log = std::fs::File::options().append(true).open(&busy).unwrap();
+    let (result, added) = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            let mut added = 0;
+            while !done.load(Ordering::Relaxed) {
+                log.write_all(b"y").unwrap();
+                added += 1;
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+            added
+        });
+        let result = history.undo();
+        done.store(true, Ordering::Relaxed);
+        (result, writer.join().unwrap())
+    });
+    let kept = std::fs::metadata(&busy).map(|m| m.len());
+    let copy_left = home.join("dir").exists();
+    std::fs::remove_dir_all(&far).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(result.unwrap_err().contains("changed while"));
+    assert_eq!(kept.unwrap(), (64 << 20) + added);
+    assert!(!copy_left);
+}

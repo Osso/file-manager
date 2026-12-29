@@ -6,6 +6,7 @@ mod copy_identity;
 mod late_files;
 mod late_keep_both;
 mod moves;
+mod other_drive;
 mod overwrites;
 
 #[test]

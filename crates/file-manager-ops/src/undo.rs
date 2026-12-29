@@ -4,6 +4,8 @@ use file_manager_core::{count_noun, rename_no_replace};
 use file_manager_platform::{move_to_trash, move_to_trash_recorded};
 use uuid::Uuid;
 
+use crate::source_stamp::SourceStamp;
+
 mod replaced;
 
 use replaced::{redo_overwritten_copy, restore_replaced, undo_overwritten_copy};
@@ -46,7 +48,7 @@ impl CopiedItem {
 
     /// Missing copies need no removal. A different item or a failed lookup
     /// blocks the whole undo before any copies go to the Trash.
-    fn check_present(&self) -> Result<bool, String> {
+    pub(crate) fn check_present(&self) -> Result<bool, String> {
         let path = &self.path;
         match path.symlink_metadata() {
             Ok(meta) if Self::from_metadata(path, &meta) == *self => Ok(true),
@@ -447,9 +449,12 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
 }
 
 /// Across drives: copies `src` to `dst`, then removes the original only once the copy is
-/// whole; a failed copy is removed again.
+/// whole and nothing in `src` changed since; else the copy is removed again.
 fn move_across_devices(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
-    if let Err(err) = copy_tree(src, dst) {
+    let mut stamps = Vec::new();
+    let copied = copy_tree(src, dst, &mut stamps)
+        .and_then(|()| stamps.iter().try_for_each(SourceStamp::check_unchanged));
+    if let Err(err) = copied {
         if let Err(cleanup) = remove_tree(dst) {
             return Err(format!(
                 "Cannot {what}: {err}; the partial copy \"{}\" could not be removed: {cleanup}",
@@ -557,10 +562,12 @@ fn rollback_renames(
 }
 
 /// Copies `src` to `dst` as the transfer queue does: links as links, and a socket, FIFO or
-/// device is an error (reading a FIFO would wait forever).
-fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+/// device is an error (reading a FIFO would wait forever). `stamps` gets the state of each
+/// source item from before it was read.
+fn copy_tree(src: &Path, dst: &Path, stamps: &mut Vec<SourceStamp>) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(src)
         .map_err(|e| format!("reading \"{}\" failed: {e}", src.display()))?;
+    stamps.push(SourceStamp::new(src, &meta));
     let file_type = meta.file_type();
     if file_type.is_symlink() {
         let target = std::fs::read_link(src)
@@ -574,7 +581,7 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
             .map_err(|e| format!("listing \"{}\" failed: {e}", src.display()))?
         {
             let entry = entry.map_err(|e| format!("listing \"{}\" failed: {e}", src.display()))?;
-            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
+            copy_tree(&entry.path(), &dst.join(entry.file_name()), stamps)?;
         }
         Ok(())
     } else if file_type.is_file() {
