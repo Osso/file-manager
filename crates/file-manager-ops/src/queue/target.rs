@@ -10,6 +10,8 @@ pub(super) struct Target {
     pub path: PathBuf,
     pub keep_both: bool,
     overwrite: Option<CopiedItem>,
+    /// What `publish` moved to the Trash to make room.
+    pub trashed: Option<CopiedItem>,
     slot: Arc<Slot>,
 }
 
@@ -26,6 +28,7 @@ impl Target {
             path,
             keep_both: false,
             overwrite: None,
+            trashed: None,
         }
     }
 
@@ -92,6 +95,7 @@ impl Target {
             };
             if let Placement::Written(item) = &result {
                 *published = Some(item.clone());
+                self.trashed = current;
             }
             return Ok(result);
         }

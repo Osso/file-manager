@@ -23,7 +23,8 @@ pub(super) fn copy_entry(
         let dst = &target.path;
         // A new folder is recorded as a whole, even when the copy stops part way.
         if !merging && let Some(items) = written.take() {
-            items.push(CopiedItem::record(dst).map_err(WorkerStop::Failed)?);
+            let folder = CopiedItem::record(dst).map_err(WorkerStop::Failed)?;
+            record_copy(state, items, folder, None);
         }
         transfer_dir_contents(state, src, dst, |state, from, mut to| {
             copy_entry(state, from, &mut to, written.as_deref_mut()).map(|_| ())
@@ -189,11 +190,38 @@ fn place_copy(
     };
     let published = placed.is_some();
     if let (Some(items), Some(copy)) = (written, placed) {
-        items.push(copy);
+        record_copy(state, items, copy, target.trashed.as_ref());
     }
     state.files_done = state.files_done.saturating_add(1);
     state.emit_progress(TransferStatus::Running, false);
     Ok(published)
+}
+
+/// Records `copy` for undo; `trashed` is what it replaced. Sources of one name from different
+/// folders can meet at one destination: a copy that replaced an earlier copy of this job takes
+/// over its record, and one inside a folder this job made goes with that folder. Undo then has
+/// nothing to restore for it, so what it replaced only stays in the Trash.
+fn record_copy(
+    state: &mut WorkerState,
+    items: &mut Vec<CopiedItem>,
+    copy: CopiedItem,
+    trashed: Option<&CopiedItem>,
+) {
+    let in_new_folder = items
+        .iter()
+        .any(|item| item.path != copy.path && copy.path.starts_with(&item.path));
+    let replaced_own = trashed.is_some_and(|old| {
+        items
+            .iter()
+            .any(|item| item.path == copy.path && item.same_file(old))
+    });
+    if trashed.is_some() && (in_new_folder || replaced_own) {
+        state.replaced.pop();
+    }
+    if !in_new_folder {
+        items.retain(|item| item.path != copy.path);
+        items.push(copy);
+    }
 }
 
 /// Removes the partial item at `part` after a failed copy or link; a missing one is fine.
