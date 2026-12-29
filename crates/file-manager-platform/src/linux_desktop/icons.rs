@@ -10,7 +10,7 @@ use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
 use super::icon_theme::ThemeIndex;
 use super::key_file_entries;
-use super::thumbnail_cache::{read_cached_thumbnail, save_thumbnail};
+use super::thumbnail_cache::{CacheEntry, save_thumbnail};
 use super::thumbnailer::render_model_thumbnail;
 
 /// Each lookup keeps its own snapshot. Refresh can replace it without waiting
@@ -349,7 +349,8 @@ pub fn extract_linux_thumbnail(
 ) -> Option<RawBgraImage> {
     let max_px = size_px.clamp(32, 256) as u32;
 
-    if let Some(cached) = read_cached_thumbnail(path, size_px)
+    let entry = CacheEntry::of(path);
+    if let Some(cached) = entry.as_ref().and_then(|entry| entry.find(size_px))
         && let Some(img) = decode_image_file_to_bgra(&cached, max_px)
     {
         return Some(img);
@@ -368,7 +369,11 @@ pub fn extract_linux_thumbnail(
         .is_ok_and(|m| m.is_file() && m.len() <= 24 * 1024 * 1024)
         && let Ok(img) = decode_oriented_image(path)
     {
-        return Some(image_to_bgra(save_thumbnail(path, size_px, img), max_px));
+        let img = match &entry {
+            Some(entry) => save_thumbnail(entry, path, size_px, img),
+            None => img,
+        };
+        return Some(image_to_bgra(img, max_px));
     }
     if matches!(ext.as_str(), "svg" | "svgz")
         && let Some(img) = svg_thumbnail(path, max_px)

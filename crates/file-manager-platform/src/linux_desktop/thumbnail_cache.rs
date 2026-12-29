@@ -7,39 +7,76 @@ use std::path::{Path, PathBuf};
 
 use super::file_uri;
 
-/// Where the thumbnail of one file lives, and the stamps the specification stores in it.
-struct CacheEntry {
+/// The full stamp of the source. The specification's `Thumb::MTime` counts whole seconds, so
+/// two saves within one second look the same to it. Other apps ignore this key.
+const STAMP_KEY: &str = "X-FileManager::Stamp";
+
+/// Where the thumbnail of one file lives, and the stamps stored in it. Read it before the file
+/// is decoded: a change during the decoding then makes the saved thumbnail stale.
+pub(super) struct CacheEntry {
     dir: PathBuf,
     uri: String,
     digest: String,
     mtime: String,
+    stamp: String,
 }
 
 impl CacheEntry {
+    pub(super) fn of(path: &Path) -> Option<Self> {
+        Self::read(&cache_dir()?, path)
+    }
+
     fn read(dir: &Path, path: &Path) -> Option<Self> {
         use md5::{Digest, Md5};
+        use std::os::unix::fs::MetadataExt as _;
         let dir = dir.to_path_buf();
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let uri = file_uri(&canonical);
         let digest = format!("{:x}", Md5::digest(uri.as_bytes()));
         // A thumbnail made before the file last changed is stale (Thumb::MTime, as the spec asks).
-        let mtime = std::fs::metadata(path)
-            .and_then(|m| m.modified())
+        let meta = std::fs::metadata(path).ok()?;
+        let mtime = meta
+            .modified()
             .ok()?
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?
             .as_secs()
             .to_string();
+        let stamp = format!(
+            "{}.{}-{}.{}-{}-{}",
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec(),
+            meta.size(),
+            meta.ino()
+        );
         Some(Self {
             dir,
             uri,
             digest,
             mtime,
+            stamp,
         })
     }
 
     fn file(&self, bucket: &str) -> PathBuf {
         self.dir.join(bucket).join(format!("{}.png", self.digest))
+    }
+
+    /// The cached thumbnail made since the file last changed, if any app made one.
+    pub(super) fn find(&self, size_px: i32) -> Option<PathBuf> {
+        let buckets: &[&str] = if size_px > 128 {
+            &["large", "normal"]
+        } else {
+            &["normal", "large"]
+        };
+        buckets.iter().map(|b| self.file(b)).find(|candidate| {
+            std::fs::read(candidate).is_ok_and(|png| {
+                png_text(&png, "Thumb::MTime") == Some(self.mtime.as_str())
+                    && png_text(&png, STAMP_KEY).is_none_or(|stamp| stamp == self.stamp)
+            })
+        })
     }
 }
 
@@ -52,44 +89,16 @@ fn bucket(size_px: i32) -> (&'static str, u32) {
     }
 }
 
-/// The cached thumbnail of `path` that is newer than its last change, if any app made one.
-pub(super) fn read_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
-    find_thumbnail(&cache_dir()?, path, size_px)
-}
-
 /// `$XDG_CACHE_HOME/thumbnails`.
 fn cache_dir() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("thumbnails"))
 }
 
-fn find_thumbnail(cache: &Path, path: &Path, size_px: i32) -> Option<PathBuf> {
-    let entry = CacheEntry::read(cache, path)?;
-    let buckets: &[&str] = if size_px > 128 {
-        &["large", "normal"]
-    } else {
-        &["normal", "large"]
-    };
-    buckets.iter().map(|b| entry.file(b)).find(|candidate| {
-        std::fs::read(candidate)
-            .is_ok_and(|png| png_text(&png, "Thumb::MTime") == Some(entry.mtime.as_str()))
-    })
-}
-
-/// Shrinks `image` (decoded from `path`) to the cache size for `size_px` and saves it for
-/// later sessions and other apps. An image already that small is returned as it is, unsaved.
+/// Shrinks `image` (decoded from `path`) to the cache size for `size_px` and saves it at
+/// `entry` for later sessions and other apps. An image already that small is returned as it
+/// is, unsaved.
 pub(super) fn save_thumbnail(
-    path: &Path,
-    size_px: i32,
-    image: image::DynamicImage,
-) -> image::DynamicImage {
-    match cache_dir() {
-        Some(cache) => save_in(&cache, path, size_px, image),
-        None => image,
-    }
-}
-
-fn save_in(
-    cache: &Path,
+    entry: &CacheEntry,
     path: &Path,
     size_px: i32,
     image: image::DynamicImage,
@@ -99,27 +108,26 @@ fn save_in(
         return image;
     }
     let thumbnail = image.thumbnail(edge, edge);
-    store(cache, path, bucket, &thumbnail);
+    store(entry, path, bucket, &thumbnail);
     thumbnail
 }
 
 /// Saves the picture a thumbnailer program made of `path` at the `large` size.
-pub(super) fn save_rendered_thumbnail(path: &Path, image: &image::DynamicImage) {
-    if let Some(cache) = cache_dir() {
-        store(&cache, path, "large", image);
-    }
+pub(super) fn save_rendered_thumbnail(
+    entry: &CacheEntry,
+    path: &Path,
+    image: &image::DynamicImage,
+) {
+    store(entry, path, "large", image);
 }
 
 /// Writes `thumbnail` as the picture of `path` in `bucket`; a failure is only logged.
-fn store(cache: &Path, path: &Path, bucket: &str, thumbnail: &image::DynamicImage) {
-    let Some(entry) = CacheEntry::read(cache, path) else {
-        return;
-    };
+fn store(entry: &CacheEntry, path: &Path, bucket: &str, thumbnail: &image::DynamicImage) {
     // Thumbnails of the cache's own files would never end.
     if path.starts_with(&entry.dir) {
         return;
     }
-    if let Err(e) = write_png(&entry, bucket, thumbnail) {
+    if let Err(e) = write_png(entry, bucket, thumbnail) {
         eprintln!(
             "file-manager: cannot save the thumbnail of {}: {e}",
             path.display()
@@ -171,6 +179,7 @@ fn encode_png(entry: &CacheEntry, image: &image::DynamicImage) -> std::io::Resul
     for (key, value) in [
         ("Thumb::URI", entry.uri.as_str()),
         ("Thumb::MTime", entry.mtime.as_str()),
+        (STAMP_KEY, entry.stamp.as_str()),
         ("Software", "File Manager"),
     ] {
         encoder
@@ -238,11 +247,11 @@ mod tests {
         let image = image::DynamicImage::new_rgb8(600, 400);
         image.save(&photo).unwrap();
 
-        let shown = save_in(&cache, &photo, 96, image.clone());
-        let saved = find_thumbnail(&cache, &photo, 96).unwrap();
+        let entry = CacheEntry::read(&cache, &photo).unwrap();
+        let shown = save_thumbnail(&entry, &photo, 96, image.clone());
+        let saved = entry.find(96).unwrap();
         let bytes = std::fs::read(&saved).unwrap();
         let mode = std::fs::metadata(&saved).unwrap().permissions().mode() & 0o777;
-        let entry = CacheEntry::read(&cache, &photo).unwrap();
         let decoded = image::load_from_memory(&bytes).unwrap();
         // A later edit makes the saved thumbnail stale.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
@@ -252,9 +261,9 @@ mod tests {
             .unwrap()
             .set_modified(later)
             .unwrap();
-        let stale = find_thumbnail(&cache, &photo, 96);
-        let small = save_in(
-            &cache,
+        let stale = CacheEntry::read(&cache, &photo).unwrap().find(96);
+        let small = save_thumbnail(
+            &entry,
             &root.join("icon.png"),
             96,
             image::DynamicImage::new_rgb8(64, 64),
@@ -274,6 +283,45 @@ mod tests {
         assert_eq!((small.width(), small.height()), (64, 64));
     }
 
+    /// Two saves within one second: Grid kept the first picture, whatever was refreshed.
+    /// A thumbnail of another app has no full stamp and still counts by its second.
+    #[test]
+    fn a_second_save_within_the_same_second_makes_the_thumbnail_stale() {
+        let root = std::env::temp_dir().join(format!("fm-thumb-second-{}", std::process::id()));
+        let cache = root.join("cache");
+        std::fs::create_dir_all(&root).unwrap();
+        let photo = root.join("photo.png");
+        let second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let save_photo = |width, millis| {
+            image::DynamicImage::new_rgb8(width, 400)
+                .save(&photo)
+                .unwrap();
+            let time = second + std::time::Duration::from_millis(millis);
+            let file = std::fs::File::options().write(true).open(&photo).unwrap();
+            file.set_modified(time).unwrap();
+            CacheEntry::read(&cache, &photo).unwrap()
+        };
+        let first = save_photo(600, 100);
+        save_thumbnail(&first, &photo, 96, image::open(&photo).unwrap());
+        let found = first.find(96);
+        let second = save_photo(500, 200);
+        let stale = second.find(96);
+        let mut unstamped = encode_png(&first, &image::DynamicImage::new_rgb8(8, 8)).unwrap();
+        let key_at = unstamped
+            .windows(STAMP_KEY.len())
+            .position(|bytes| bytes == STAMP_KEY.as_bytes())
+            .unwrap();
+        unstamped[key_at] = b'Y';
+        std::fs::write(second.file("normal"), unstamped).unwrap();
+        let from_another_app = second.find(96);
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert!(found.is_some());
+        assert_eq!(first.mtime, second.mtime);
+        assert_eq!(stale, None);
+        assert!(from_another_app.is_some());
+    }
+
     #[test]
     fn a_large_request_uses_the_large_bucket() {
         let root = std::env::temp_dir().join(format!("fm-thumb-large-{}", std::process::id()));
@@ -282,8 +330,9 @@ mod tests {
         let photo = root.join("photo.png");
         let image = image::DynamicImage::new_rgb8(300, 1200);
         image.save(&photo).unwrap();
-        let shown = save_in(&cache, &photo, 200, image);
-        let saved = find_thumbnail(&cache, &photo, 200);
+        let entry = CacheEntry::read(&cache, &photo).unwrap();
+        let shown = save_thumbnail(&entry, &photo, 200, image);
+        let saved = entry.find(200);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!((shown.width(), shown.height()), (64, 256));
         assert!(saved.unwrap().starts_with(cache.join("large")));

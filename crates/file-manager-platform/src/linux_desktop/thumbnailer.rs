@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::mime_cache::mime_data_dirs;
-use super::thumbnail_cache::{read_cached_thumbnail, save_rendered_thumbnail};
+use super::thumbnail_cache::{CacheEntry, save_rendered_thumbnail};
 use super::{file_uri, key_file_entries, mime_type_for_path, split_exec};
 
 /// The edge length asked for: the `large` cache size, which Grid and the previews both use.
@@ -22,7 +22,10 @@ const RENDER_TIMEOUT: Duration = Duration::from_secs(30);
 /// Whether a picture of `path` must first be made by a thumbnailer program, which can take
 /// seconds: a 3D model without a current picture in the cache.
 pub(crate) fn needs_thumbnailer(path: &Path, size_px: i32) -> bool {
-    is_model(&mime_type_for_path(path)) && read_cached_thumbnail(path, size_px).is_none()
+    is_model(&mime_type_for_path(path))
+        && CacheEntry::of(path)
+            .and_then(|entry| entry.find(size_px))
+            .is_none()
 }
 
 /// Only 3D models: File Manager draws the other types it shows itself, and TIFF, AVIF and HEIC
@@ -39,6 +42,7 @@ pub(super) fn render_model_thumbnail(path: &Path) -> Option<image::DynamicImage>
     if !is_model(&mime) || !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
         return None;
     }
+    let entry = CacheEntry::of(path);
     let image = thumbnailer_commands(&mime_data_dirs(), &mime)
         .iter()
         .find_map(|exec| match run_thumbnailer(exec, path, RENDER_TIMEOUT) {
@@ -48,7 +52,9 @@ pub(super) fn render_model_thumbnail(path: &Path) -> Option<image::DynamicImage>
                 None
             }
         })?;
-    save_rendered_thumbnail(path, &image);
+    if let Some(entry) = &entry {
+        save_rendered_thumbnail(entry, path, &image);
+    }
     Some(image)
 }
 
