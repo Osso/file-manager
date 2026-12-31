@@ -269,6 +269,12 @@ fn bind_tab_and_navigation_actions(
         .on_action(unblocked::<GoBack>(cx, Workspace::go_back))
         .on_action(unblocked::<GoForward>(cx, Workspace::go_forward))
         .on_action(unblocked::<GoUp>(cx, Workspace::go_up))
+        .on_action(unblocked::<PreviousSidebarRow>(cx, |this, window, cx| {
+            this.step_sidebar_row(-1, window, cx)
+        }))
+        .on_action(unblocked::<NextSidebarRow>(cx, |this, window, cx| {
+            this.step_sidebar_row(1, window, cx)
+        }))
         .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
             this.refresh_pane(cx)
         }))

@@ -6,7 +6,7 @@ use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString,
     Window,
     assets::IconName as LucideIcon,
-    component::{StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex},
+    component::{ElementExt as _, StyledExt as _, h_flex, v_flex},
     div,
     prelude::*,
     px, relative,
@@ -19,9 +19,9 @@ use crate::theme::{
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::chrome_icon;
-use crate::ui::pressable;
 use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
+use crate::ui::{pressable, scroll_down_by, scroll_pane};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_widgets::{
     NAV_ICON, Palette as WidgetPalette, dp, nav_label, nav_look, settings_entry, sidebar_footer,
@@ -147,15 +147,40 @@ fn render_sidebar_rows(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Into
         });
     let trash_row = sidebar_shortcut(ws, trash, current == Some(FolderRow::Trash), cx)
         .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
-    v_flex()
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scrollbar()
+    let rows = v_flex()
+        .flex_none()
         .p(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
         .child(home_row)
         .child(trash_row)
-        .children(ordered_sections)
+        .children(ordered_sections);
+    let area = v_flex()
+        .id("sidebar-rows")
+        .overflow_y_scroll()
+        .track_scroll(&ws.sidebar_scroll)
+        .child(rows);
+    scroll_pane(area, &ws.sidebar_scroll).flex_1().min_h_0()
+}
+
+/// After a keyboard step, scrolls the marked row into view.
+fn reveal_marked_row(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    ws: &Workspace,
+    active: bool,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    if !active || !ws.reveal_sidebar_row.take() {
+        return row;
+    }
+    let scroll = ws.sidebar_scroll.clone();
+    row.on_prepaint(move |bounds, window, _| {
+        let view = scroll.bounds();
+        let below = (bounds.bottom() - view.bottom()).max(px(0.));
+        let above = (view.top() - bounds.top()).max(px(0.));
+        if below != above {
+            scroll_down_by(&scroll, below - above);
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    })
 }
 
 /// One section; an empty Quick Access or Pinned section is left out.
@@ -198,6 +223,7 @@ fn sidebar_shortcut(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     nav_look(div().id(id), &WidgetPalette::of(cx), active)
+        .map(|row| reveal_marked_row(row, ws, active))
         .role(Role::Link)
         .aria_label(label)
         .aria_selected(active)
@@ -569,6 +595,7 @@ fn sidebar_nav_row(
     let destination = drop_destination(&path);
     let p = ws.palette();
     nav_look(div().id(id), &WidgetPalette::of(cx), active)
+        .map(|row| reveal_marked_row(row, ws, active))
         .aria_selected(active)
         .when(destination.is_none(), |row| row.opacity(0.45))
         .cursor_pointer()

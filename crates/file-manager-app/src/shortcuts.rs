@@ -45,7 +45,6 @@ const FIXED_KEYS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Confirm the file picker", &["ctrl-enter"]),
-    ("Switch category", &["ctrl-pageup", "ctrl-pagedown"]),
     ("Open the context menu", &["shift-f10"]),
 ];
 

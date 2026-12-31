@@ -1,7 +1,7 @@
 //! Workspace keyboard shortcuts.
 
 use super::*;
-use crate::ui::stepped_row;
+use crate::ui::{scroll_down_by, stepped_row};
 
 impl Workspace {
     /// Ctrl+PageUp / Ctrl+PageDown switch Settings categories.
@@ -583,7 +583,7 @@ pub(super) fn move_trash_selection(
         }
         "up" | "down" if control => selection.move_focus(step, total),
         "up" | "down" => selection.move_cursor(step, total, shift),
-        // Ctrl+PageUp / PageDown switch tabs.
+        // Ctrl+PageUp / PageDown step through the sidebar.
         "pageup" | "pagedown" if !control => selection.move_cursor(step, total, shift),
         "home" | "end" => selection.select_to_boundary(key == "end", total, shift),
         "space" if control => selection.toggle_at_cursor(),
@@ -613,12 +613,4 @@ fn typed_character(ev: &KeyDownEvent) -> Option<&str> {
         (Some(c), None) if !c.is_control() => Some(ch),
         _ => None,
     }
-}
-
-/// Moves `scroll` down by `dy` (up when negative), within its content.
-fn scroll_down_by(scroll: &ScrollHandle, dy: Pixels) {
-    let lowest = -scroll.max_offset().y;
-    let mut offset = scroll.offset();
-    offset.y = (offset.y - dy).max(lowest).min(px(0.));
-    scroll.set_offset(offset);
 }

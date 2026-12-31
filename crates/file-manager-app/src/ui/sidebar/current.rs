@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use file_manager_core::{KnownFolder, Location, SidebarSection};
+use gpui_kit::{Context, Window};
 
 use crate::ui::workspace::Workspace;
 
@@ -28,6 +29,14 @@ impl Workspace {
         if *location == Location::Trash {
             return Some(FolderRow::Trash);
         }
+        nearest_row(
+            &self.folder_rows(visible_quick_access),
+            location.as_local_path()?,
+        )
+    }
+
+    /// The folder rows on show; of rows for the same folder, the first is the one marked.
+    fn folder_rows(&self, visible_quick_access: &[KnownFolder]) -> Vec<(FolderRow, PathBuf)> {
         let mut rows = Vec::new();
         let open = |section| {
             self.settings.is_sidebar_section_visible(section)
@@ -49,7 +58,30 @@ impl Workspace {
             let roots = self.volumes.iter().map(|vol| vol.root_path.clone());
             rows.extend(number_rows(roots, FolderRow::Drive));
         }
-        nearest_row(&rows, location.as_local_path()?)
+        rows
+    }
+
+    /// Opens the sidebar row `delta` places from the marked one, as a click does, wrapping
+    /// around; with none marked, the first or the last. Drives that are not mounted, and rows
+    /// in collapsed sections, are passed over.
+    pub(crate) fn step_sidebar_row(
+        &mut self,
+        delta: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quicklook_open {
+            return;
+        }
+        let quick_access = self.visible_quick_access();
+        let stops = row_stops(
+            &self.folder_rows(&quick_access),
+            &self.settings.normalized_sidebar_order(),
+        );
+        let marked = self.current_folder_row(&quick_access);
+        let target = stepped_stop(&stops, marked, delta).clone();
+        self.reveal_sidebar_row.set(true);
+        self.navigate_pane(target, window, cx);
     }
 }
 
@@ -58,6 +90,46 @@ fn number_rows(
     row: fn(usize) -> FolderRow,
 ) -> impl Iterator<Item = (FolderRow, PathBuf)> {
     paths.enumerate().map(move |(i, path)| (row(i), path))
+}
+
+/// The rows the keys stop at, from top to bottom. Of rows for the same folder only the one that
+/// gets the mark is a stop: from any other the next step would start at the marked one.
+fn row_stops(
+    rows: &[(FolderRow, PathBuf)],
+    order: &[SidebarSection],
+) -> Vec<(FolderRow, Location)> {
+    let mut stops: Vec<_> = rows
+        .iter()
+        .filter(|(row, path)| nearest_row(rows, path) == Some(*row))
+        .map(|(row, path)| (*row, Location::local(path)))
+        .collect();
+    stops.push((FolderRow::Trash, Location::Trash));
+    stops.sort_by_key(|(row, _)| {
+        let section = match row {
+            FolderRow::Home => return (0, None),
+            FolderRow::Trash => return (1, None),
+            FolderRow::QuickAccess(_) => SidebarSection::QuickAccess,
+            FolderRow::Pinned(_) | FolderRow::Bookmark(_) => SidebarSection::Pinned,
+            FolderRow::Drive(_) => SidebarSection::Drives,
+        };
+        (2, order.iter().position(|s| *s == section))
+    });
+    stops
+}
+
+/// The place `delta` stops from the marked row. `stops` is never empty: Trash is always one.
+fn stepped_stop(
+    stops: &[(FolderRow, Location)],
+    marked: Option<FolderRow>,
+    delta: isize,
+) -> &Location {
+    let index = marked.and_then(|marked| stops.iter().position(|(row, _)| *row == marked));
+    let start = match index {
+        Some(index) => index as isize,
+        None if delta > 0 => -1,
+        None => 0,
+    };
+    &stops[(start + delta).rem_euclid(stops.len() as isize) as usize].1
 }
 
 /// The row with the longest path at or above `current`; the first of equals.

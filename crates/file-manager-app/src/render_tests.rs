@@ -613,3 +613,72 @@ fn a_restored_tab_keeps_its_missing_folder_until_it_goes_elsewhere() {
     assert_eq!((shown, kept), (parent, missing));
     assert_eq!(after, Location::home());
 }
+
+#[test]
+fn ctrl_page_keys_step_through_the_sidebar_and_leave_the_analyzer() {
+    let mut scene = Scene::open_sized(size(px(900.), px(240.)));
+    let here = scene.directory.clone();
+    let places = [here.join("ui"), here.join("theme"), here.join("shortcuts")];
+    scene.change_settings(|settings| settings.pinned_folders = places.to_vec());
+    scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.known_folders = Vec::new();
+            ws.gtk_bookmarks = Vec::new();
+            ws.volumes = Vec::new();
+            ws.unmounted_volumes = vec![UnmountedVolume {
+                device: "/dev/sdb1".into(),
+                name: "sdb1".into(),
+                label: "Stick".into(),
+                size_bytes: 100,
+                locked: false,
+            }];
+            ws.navigate_pane(Location::home(), window, cx);
+        })
+    });
+    let mut press = |key: &str| {
+        scene.app.run_until_parked();
+        scene.update(|_, window, cx| window.press(key, cx));
+        scene.app.run_until_parked();
+        scene.update(|ws, window, cx| {
+            window.render_frame(cx);
+            let ws = ws.read(cx);
+            let location = ws.active_tab().unwrap().model.pane.location.clone();
+            (location, ws.tabs.len(), ws.sidebar_scroll.offset().y)
+        })
+    };
+    let pin = |i: usize| Location::local(&places[i]);
+
+    let (at, tabs, top) = press("ctrl-pagedown");
+    assert_eq!((at, tabs, top), (Location::Trash, 1, px(0.)));
+    assert_eq!(press("ctrl-pagedown").0, pin(0));
+    assert_eq!(press("ctrl-pagedown").0, pin(1));
+    let (at, _, scrolled) = press("ctrl-pagedown");
+    assert_eq!(at, pin(2));
+    assert!(scrolled < px(0.), "the marked row is out of view");
+    // The drive that is not mounted is passed over, and the end leads back to the top.
+    let (at, _, top) = press("ctrl-pagedown");
+    assert_eq!(at, Location::home());
+    assert!(top > scrolled, "the marked row is out of view");
+    assert_eq!(press("ctrl-pageup").0, pin(2));
+
+    // In a text field too.
+    press("/");
+    assert_eq!(press("ctrl-pageup").0, pin(1));
+
+    // Settings keep the keys for their pages.
+    press("ctrl-,");
+    assert_eq!(press("ctrl-pagedown").0, pin(1));
+    press("escape");
+
+    scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_new_tab(Location::DiskAnalyzer, window, cx)
+        })
+    });
+    scene.update(|_, window, cx| window.press("ctrl-pagedown", cx));
+    let at = scene.update(|ws, _, cx| {
+        let tab = ws.read(cx).active_tab().unwrap();
+        tab.model.pane.location.clone()
+    });
+    assert_eq!(at, Location::home());
+}

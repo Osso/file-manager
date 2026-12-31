@@ -7,7 +7,7 @@ use file_manager_disk::VisibleRow;
 impl Workspace {
     /// ↑ / ↓ / Home / End move through the active tab's list; in the tree → expands or steps
     /// into a folder and ← collapses or steps out; Enter acts like a double-click (Extensions:
-    /// filter by that extension; on the start screen: scan); Ctrl+PageUp / Ctrl+PageDown
+    /// filter by that extension; on the start screen: scan); Ctrl+← / Ctrl+→
     /// switch tabs, and so do ← / → outside the tree; `/` focuses the filter (Shift too, for layouts where `/` needs it).
     pub(super) fn handle_disk_analyzer_key(
         &mut self,
@@ -30,8 +30,8 @@ impl Workspace {
         }
         if mods.control {
             match key {
-                "pageup" => self.step_disk_analyzer_tab(-1, cx),
-                "pagedown" => self.step_disk_analyzer_tab(1, cx),
+                "left" => self.step_disk_analyzer_tab(-1, cx),
+                "right" => self.step_disk_analyzer_tab(1, cx),
                 _ => {}
             }
             return;

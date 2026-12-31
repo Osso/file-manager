@@ -17,8 +17,8 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AccessibleAction, AppContext as _, Context, Div, ElementId, EmptyView, MouseButton,
-    MouseDownEvent, MouseUpEvent, ParentElement as _, Role, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, Styled as _, StyledText, Window, div, prelude::*,
+    MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Role, ScrollHandle, SharedString,
+    Stateful, StatefulInteractiveElement, Styled as _, StyledText, Window, div, prelude::*, px,
 };
 use std::rc::Rc;
 
@@ -121,6 +121,14 @@ pub(crate) fn scroll_pane(area: Stateful<Div>, scroll: &ScrollHandle) -> Div {
         .flex_col()
         .child(area.size_full())
         .vertical_scrollbar(scroll)
+}
+
+/// Moves `scroll` down by `dy` (up when negative), within its content.
+pub(crate) fn scroll_down_by(scroll: &ScrollHandle, dy: Pixels) {
+    let lowest = -scroll.max_offset().y;
+    let mut offset = scroll.offset();
+    offset.y = (offset.y - dy).max(lowest).min(px(0.));
+    scroll.set_offset(offset);
 }
 
 /// The item `delta` places from `current` in `all`, wrapping around.

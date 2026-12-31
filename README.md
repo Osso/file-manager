@@ -101,7 +101,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Unmount Drive: …` / `Eject Drive: …` | Unmount a drive (panes on it go Home first); Eject also powers it off. Also in the sidebar drive menu. Needs udisks2 |
 | Command palette `Mount Drive: …` / `Unlock Encrypted Drive: …` | Mount a drive that is not mounted and open it. The sidebar shows these under Drives, a click does the same: unmounted file systems on removable drives, and locked LUKS volumes on all drives. Their rows are dimmed and say "Not mounted". Plugging a drive in lists it but does not mount it; removing it takes it off the list. Needs udisks2 |
 | Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |
-| Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / switch tab / filter |
+| Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Ctrl+←` `Ctrl+→` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / switch tab / filter |
 | Disk Analyzer Trash or permanent-delete prompt: `Enter` / `Escape` | Confirm / cancel the inline prompt. These keys work on the prompt only when its analyzer tab is active and no overlay is open. Closing Disk Analyzer discards the unconfirmed request. Selecting a different file or folder, including by right-click, also cancels the unconfirmed request. |
 
 Other workspace shortcuts:
@@ -109,6 +109,7 @@ Other workspace shortcuts:
 | Shortcut | Action |
 | :--- | :--- |
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Go back / forward / to the parent directory |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Open the previous / next sidebar row, from top to bottom and around the end. Collapsed sections, drives that are not mounted and Settings are passed over. A folder with more than one row is one stop. From the disk analyzer the row opens in a new tab, as a click does. |
 | `Ctrl+T` / `Ctrl+W` | Open / close a tab (closing the last tab closes the window). In a [picker with two or more file-type filters](docs/specs/file-picker-filters.md), `Ctrl+T` selects the next filter instead. |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab. The tab strip scrolls only as far as needed to show it. |
 | `Ctrl+1` … `Ctrl+9` | Select tab 1–9 |

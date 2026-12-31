@@ -69,6 +69,8 @@ impl Workspace {
         let mut ws = Self {
             focus_handle: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
+            sidebar_scroll: ScrollHandle::new(),
+            reveal_sidebar_row: Default::default(),
             settings_scrolls: Default::default(),
             quicklook_scroll: ScrollHandle::new(),
             saved_settings: Arc::new(settings.clone()),

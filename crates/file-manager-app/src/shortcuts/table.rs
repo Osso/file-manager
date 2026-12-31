@@ -39,6 +39,8 @@ pub(super) fn table() -> Vec<Shortcut> {
         s("back", NAVIGATION, "Back", &["alt-left"], boxed::<GoBack>),
         s("forward", NAVIGATION, "Forward", &["alt-right"], boxed::<GoForward>),
         s("up", NAVIGATION, "Parent Folder", &["alt-up"], boxed::<GoUp>),
+        s("previous_sidebar_row", NAVIGATION, "Previous Sidebar Row", &["ctrl-pageup"], boxed::<PreviousSidebarRow>),
+        s("next_sidebar_row", NAVIGATION, "Next Sidebar Row", &["ctrl-pagedown"], boxed::<NextSidebarRow>),
         s("edit_address", NAVIGATION, "Edit Address", &["ctrl-l", "alt-d"], boxed::<FocusAddressBar>),
         s("refresh", NAVIGATION, "Refresh", &["f5", "ctrl-r"], boxed::<RefreshPane>),
         s("global_search", NAVIGATION, "Global Search", &["ctrl-k"], boxed::<OpenGlobalSearch>),

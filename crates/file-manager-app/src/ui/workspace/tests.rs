@@ -596,7 +596,7 @@ fn trash_keys_page_and_extend_like_the_file_list() {
     assert_eq!(
         move_trash_selection(&mut sel, "pagedown", true, false, 40),
         None,
-        "Ctrl+PageDown switches tabs"
+        "Ctrl+PageDown steps through the sidebar"
     );
 
     sel.select_only(37);

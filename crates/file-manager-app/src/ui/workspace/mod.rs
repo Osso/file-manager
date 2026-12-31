@@ -160,6 +160,8 @@ gpui_kit::actions!(
         GoBack,
         GoForward,
         GoUp,
+        PreviousSidebarRow,
+        NextSidebarRow,
         RefreshPane,
         OpenFavorites,
         FocusTransfers,
@@ -485,6 +487,9 @@ pub struct Workspace {
     /// Held by an open modal without a text field ([`Workspace::modal_takes_focus`]): Tab
     /// stays inside the modal, and its keys reach the workspace key handler.
     modal_focus: FocusHandle,
+    pub(crate) sidebar_scroll: ScrollHandle,
+    /// The next drawing of the sidebar scrolls its marked row into view.
+    pub(crate) reveal_sidebar_row: std::cell::Cell<bool>,
     /// Scroll position of the Settings content pane (PageUp / PageDown).
     /// How far each Settings page is scrolled, in the order of `SettingsCategory::ALL`.
     settings_scrolls: [ScrollHandle; SettingsCategory::ALL.len()],
