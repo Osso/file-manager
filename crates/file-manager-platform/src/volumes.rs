@@ -42,10 +42,12 @@ pub struct MountWatcher {
 }
 
 impl MountWatcher {
-    pub fn open() -> std::io::Result<Self> {
+    /// The error names the source that failed.
+    pub fn open() -> Result<Self, String> {
         Ok(Self {
-            mounts: std::fs::File::open("/proc/self/mounts")?,
-            devices: open_udev_events()?,
+            mounts: std::fs::File::open("/proc/self/mounts")
+                .map_err(|err| format!("/proc/self/mounts: {err}"))?,
+            devices: open_udev_events().map_err(|err| format!("udev events: {err}"))?,
         })
     }
 

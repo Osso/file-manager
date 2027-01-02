@@ -487,10 +487,8 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
 }
 
 /// Lists the drives, then lists them again on every mount change until the window closes.
-fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWatcher>) {
-    let initial = watcher
-        .map_err(|err| format!("/proc/self/mounts: {err}"))
-        .and_then(|w| read_mount_ids().map(|ids| (w, ids)));
+fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: Result<MountWatcher, String>) {
+    let initial = watcher.and_then(|w| read_mount_ids().map(|ids| (w, ids)));
     if !send_volumes(tx) {
         return;
     }
